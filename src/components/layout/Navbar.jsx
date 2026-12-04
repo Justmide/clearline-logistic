@@ -1,12 +1,13 @@
 import { useState, useEffect } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { Menu, X, Search, User, LogOut, Package, ArrowRight, Ship, LayoutDashboard, Plus, MapPin } from "lucide-react";
+import { Menu, X, Search, LogOut, Package, ArrowRight, Ship, LayoutDashboard, MapPin, ShieldCheck } from "lucide-react";
 import logo from "../../assets/logo.jpeg";
 import SearchModal from "../common/SearchModal";
 import { getCurrentUser, logoutUser } from "../../utils/auth";
 
 const marketingLinks = [
   { name: "UK Rates & Speeds", href: "/#rates" },
+  { name: "Track Parcel", href: "/track" },
   { name: "Why ClearLine", href: "/#why-us" },
   { name: "Contact", href: "/#contact" },
   { name: "About Us", href: "/about" },
@@ -14,8 +15,7 @@ const marketingLinks = [
 
 const dashboardLinks = [
   { name: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
-  { name: "Log Parcel", href: "/dashboard#pre-alert", icon: Plus },
-  { name: "Address", href: "/dashboard#address", icon: MapPin },
+  { name: "China Addresses", href: "/dashboard#address", icon: MapPin },
   { name: "Track", href: "/track", icon: Search },
 ];
 
@@ -78,8 +78,8 @@ export default function Navbar() {
     }
   };
 
-  const handleLogout = () => {
-    logoutUser();
+  const handleLogout = async () => {
+    await logoutUser();
     setCurrentUser(null);
     setIsOpen(false);
     navigate("/");
@@ -92,7 +92,14 @@ export default function Navbar() {
   if (shouldHide) return null;
 
   const isDashboard = !!currentUser;
-  const links = isDashboard ? dashboardLinks : marketingLinks;
+  const links = isDashboard
+    ? [
+        ...dashboardLinks,
+        ...(currentUser?.role === "admin"
+          ? [{ name: "Admin", href: "/admin", icon: ShieldCheck }]
+          : []),
+      ]
+    : marketingLinks;
 
   return (
     <header

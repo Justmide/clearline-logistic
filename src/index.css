@@ -169,5 +169,5 @@ a[role="button"]:active,
 }
 
 .animate-progress-fill {
-  animation: cl-progress-fill 2.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: cl-progress-fill 3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }

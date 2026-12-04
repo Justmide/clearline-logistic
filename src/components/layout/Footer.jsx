@@ -1,5 +1,5 @@
 import { Link, useLocation } from "react-router-dom";
-import { Package, Plane, Ship, MapPin, Mail, Phone, ShieldCheck, ArrowRight } from "lucide-react";
+import { Package, Plane, Ship, Mail, Phone, ShieldCheck, ArrowRight } from "lucide-react";
 import logo from "../../assets/logo.jpeg";
 
 const shippingServices = [
@@ -130,33 +130,6 @@ export default function Footer() {
               ))}
             </ul>
 
-            {/* Transit gateways block */}
-            <div className="rounded-xl border border-[#171B22]/10 bg-[#F4F5F7] p-4 space-y-2">
-              <div className="flex items-center gap-2">
-                <MapPin className="w-3.5 h-3.5 text-[#F45B0B]" />
-                <span className="font-mono text-[9px] uppercase tracking-[0.16em] font-bold text-[#171B22]/60">
-                  Transit gateways
-                </span>
-              </div>
-              <div className="space-y-1.5 pt-1">
-                <div className="flex items-start gap-2">
-                  <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-[#171B22]/40 pt-0.5 w-6 shrink-0">
-                    CN
-                  </span>
-                  <span className="font-mono text-[10px] text-[#171B22]/70 leading-snug">
-                    Shenzhen · Guangzhou · Yiwu
-                  </span>
-                </div>
-                <div className="flex items-start gap-2">
-                  <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-[#171B22]/40 pt-0.5 w-6 shrink-0">
-                    UK
-                  </span>
-                  <span className="font-mono text-[10px] text-[#171B22]/70 leading-snug">
-                    Heathrow · Felixstowe · Southampton
-                  </span>
-                </div>
-              </div>
-            </div>
           </div>
         </div>
 

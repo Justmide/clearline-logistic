@@ -1,0 +1,25 @@
+{
+  "name": "ClearLine Express — China to UK Logistics",
+  "short_name": "ClearLine",
+  "description": "Fast China to UK package forwarding, Shenzhen/Guangzhou warehouse suites, invoice payments, and live doorstep tracking.",
+  "start_url": "/dashboard",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#F4F5F7",
+  "theme_color": "#0B1320",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

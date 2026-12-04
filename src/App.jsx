@@ -8,13 +8,17 @@ import Navbar from "./components/layout/Navbar";
 import Footer from "./components/layout/Footer";
 import ComplianceNotice from "./components/common/ComplianceNotice";
 import CargoPageLoader from "./components/common/CargoPageLoader";
+import PwaInstallBar from "./components/common/PwaInstallBar";
 import LandingPage from "./pages/LandingPage";
+import { refreshSession } from "./utils/auth";
 
 // Code-split secondary routes for rapid initial landing page paint and high Lighthouse scores
 const AboutPage = lazy(() => import("./pages/AboutUs"));
 const LoginPage = lazy(() => import("./pages/Login"));
 const RegisterPage = lazy(() => import("./pages/Register"));
 const DashboardPage = lazy(() => import("./pages/Dashboard"));
+const AdminDashboardPage = lazy(() => import("./pages/AdminDashboard"));
+const TrackPage = lazy(() => import("./pages/TrackPage"));
 const PrivacyLegal = lazy(() => import("./pages/PrivacyLegal"));
 const TermsOfService = lazy(() => import("./pages/TermsOfService"));
 import { preloadImagesInBackground } from "./utils/imagePreloader";
@@ -95,21 +99,17 @@ function NotFoundPage() {
 function App() {
   const location = useLocation();
   const [showScrollTop, setShowScrollTop] = useState(false);
-  const [isInitialLoading, setIsInitialLoading] = useState(true);
   const [isPageTransitioning, setIsPageTransitioning] = useState(false);
-  const [loaderMessage, setLoaderMessage] = useState("Connecting China ➔ UK Freight Corridor");
+  const [loaderMessage, setLoaderMessage] = useState("Loading ClearLine Express…");
   const previousPathRef = useRef(location.pathname);
   const isFirstRender = useRef(true);
 
-  // Initial site visit: ensure cargo loading animation prepares video and website details
+  // Sync HttpOnly cookie session on initial load without blocking paint
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setIsInitialLoading(false);
-    }, 2500);
-    return () => clearTimeout(timer);
+    refreshSession();
   }, []);
 
-  // Moving from one page to another: show the same cargo circle animation and transition smoothly
+  // Keep the route transition loader visible for three seconds.
   useEffect(() => {
     if (isFirstRender.current) {
       isFirstRender.current = false;
@@ -119,20 +119,20 @@ function App() {
     if (previousPathRef.current !== location.pathname) {
       previousPathRef.current = location.pathname;
 
-      let msg = "Connecting Route…";
-      if (location.pathname === "/") msg = "Preparing UK Freight Corridor…";
-      else if (location.pathname.includes("dashboard")) msg = "Opening Client Suite Portal…";
-      else if (location.pathname.includes("login")) msg = "Accessing China Suite…";
-      else if (location.pathname.includes("signup") || location.pathname.includes("register")) msg = "Preparing China Suite Registration…";
-      else if (location.pathname.includes("about")) msg = "Loading ClearLine Route Details…";
-      else if (location.pathname.includes("privacy") || location.pathname.includes("terms")) msg = "Loading Legal & Compliance…";
+      let msg = "Loading…";
+      if (location.pathname === "/") msg = "ClearLine Express";
+      else if (location.pathname.includes("admin")) msg = "Opening Operations Admin…";
+      else if (location.pathname.includes("dashboard")) msg = "Opening Client Suite…";
+      else if (location.pathname.includes("track")) msg = "Loading Live Tracker…";
+      else if (location.pathname.includes("login")) msg = "Client Sign In…";
+      else if (location.pathname.includes("signup") || location.pathname.includes("register")) msg = "Suite Registration…";
 
       setLoaderMessage(msg);
       setIsPageTransitioning(true);
 
       const timer = setTimeout(() => {
         setIsPageTransitioning(false);
-      }, 420);
+      }, 3000);
 
       return () => clearTimeout(timer);
     }
@@ -172,7 +172,7 @@ function App() {
     <div className="min-h-screen bg-white text-slate-900 flex flex-col justify-between overflow-x-clip w-full max-w-full font-sans">
       {/* ── Global Cargo Circular Loading Overlay (Initial Visit & Smooth Page Transitions) ── */}
       <CargoPageLoader
-        isVisible={isInitialLoading || isPageTransitioning}
+        isVisible={isPageTransitioning}
         label={loaderMessage}
       />
 
@@ -192,12 +192,13 @@ function App() {
           <Route path="/signup" element={<RegisterPage />} />
           <Route path="/onboard" element={<Navigate to="/signup" replace />} />
           <Route path="/dashboard" element={<DashboardPage />} />
+          <Route path="/admin" element={<AdminDashboardPage />} />
           <Route path="/account" element={<Navigate to="/dashboard" replace />} />
           <Route path="/services" element={<Navigate to="/#services" replace />} />
           <Route path="/services/*" element={<Navigate to="/#services" replace />} />
           <Route path="/how-we-work" element={<Navigate to="/#how-it-works" replace />} />
           <Route path="/routes" element={<Navigate to="/#services" replace />} />
-          <Route path="/track" element={<Navigate to="/#services" replace />} />
+          <Route path="/track" element={<TrackPage />} />
           <Route path="/pricing" element={<Navigate to="/#services" replace />} />
           <Route path="/about" element={<AboutPage />} />
           <Route path="/contact" element={<Navigate to="/#contact" replace />} />
@@ -212,6 +213,7 @@ function App() {
 
       <Footer />
       <ComplianceNotice />
+      <PwaInstallBar />
 
       {showScrollTop && (
         <button

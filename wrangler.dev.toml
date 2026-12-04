@@ -1,0 +1,11 @@
+name = "clearline-logistic"
+main = "worker/index.js"
+compatibility_date = "2025-09-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+APP_NAME = "ClearLine Express"
+SUPPORT_EMAIL = "ops@clearlineexpress.com"
+
+[alias]
+"whatwg-url" = "./node_modules/whatwg-url/index.js"
