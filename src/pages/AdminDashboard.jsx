@@ -15,14 +15,15 @@ import {
   AlertCircle,
   ExternalLink,
   Truck,
+  Send,
 } from "lucide-react";
 import { refreshSession, logoutUser, getCurrentUser } from "../utils/auth";
 import { apiFetch, getUploadUrl } from "../utils/api";
-import { formatUkAddress } from "../utils/warehouses";
+import { formatUkAddress, getWarehouseAddresses } from "../utils/warehouses";
 
 const FILTER_TABS = [
   { id: "all", label: "All" },
-  { id: "incoming_logged", label: "Incoming" },
+  { id: "in_review", label: "In Review" },
   { id: "received", label: "Received" },
   { id: "ship_out_requested", label: "Ship Out Req" },
   { id: "pending_payment", label: "Pending Pay" },
@@ -46,9 +47,9 @@ const TRACKING_PRESETS = [
   },
   {
     stage: "in_transit",
-    title: "In International Transit (China → UK)",
+    title: "In International Transit (China â†’ UK)",
     location: "En Route to London Heathrow / Port of Felixstowe",
-    note: "Cargo in transit along China–UK corridor.",
+    note: "Cargo in transit along Chinaâ€“UK corridor.",
   },
   {
     stage: "uk_arrived",
@@ -76,14 +77,6 @@ const TRACKING_PRESETS = [
   },
 ];
 
-function suggestRate(channel, weightKg) {
-  const w = Number(weightKg) || 0;
-  if (channel === "sea" || channel === "land") return 8;
-  if (w <= 5) return 18;
-  if (w <= 15) return 16;
-  return 14;
-}
-
 function formatDate(iso) {
   if (!iso) return "";
   try {
@@ -108,6 +101,16 @@ export default function AdminDashboardPage() {
   const [counts, setCounts] = useState({});
   const [packages, setPackages] = useState([]);
   const [emailLogs, setEmailLogs] = useState([]);
+  const [customerStats, setCustomerStats] = useState({ total: 0, completeProfiles: 0 });
+  const [warehouseForm, setWarehouseForm] = useState(() => getWarehouseAddresses().air);
+  const [emailRecipient, setEmailRecipient] = useState("one");
+  const [customerSearch, setCustomerSearch] = useState("");
+  const [customerOptions, setCustomerOptions] = useState([]);
+  const [customerLoading, setCustomerLoading] = useState(false);
+  const [selectedCustomerId, setSelectedCustomerId] = useState("");
+  const [emailSubject, setEmailSubject] = useState("");
+  const [emailMessage, setEmailMessage] = useState("");
+  const [adminNotice, setAdminNotice] = useState("");
   const [errorBanner, setErrorBanner] = useState("");
   const [busyAction, setBusyAction] = useState(false);
 
@@ -120,16 +123,9 @@ export default function AdminDashboardPage() {
     warehouseNotes: "",
   });
 
-  // Modal: Ship Out (Create Invoice)
+  // Modal: Set Air and Sea prices
   const [invoicePkg, setInvoicePkg] = useState(null);
-  const [invoiceForm, setInvoiceForm] = useState({
-    channel: "air",
-    weightKg: "",
-    ratePerKg: "18",
-    ddpFee: "0",
-    extraFee: "0",
-    notes: "",
-  });
+  const [invoiceForm, setInvoiceForm] = useState({ airRatePerKg: "18", airExtraFee: "0", seaRatePerKg: "8", seaExtraFee: "0", notes: "" });
 
   // Modal: Review / Approve / Reject Confirmation
   const [reviewPkg, setReviewPkg] = useState(null);
@@ -139,7 +135,7 @@ export default function AdminDashboardPage() {
   const [trackPkg, setTrackPkg] = useState(null);
   const [trackForm, setTrackForm] = useState({
     stage: "in_transit",
-    title: "In International Transit (China → UK)",
+    title: "In International Transit (China â†’ UK)",
     location: "",
     note: "",
     estimatedDelivery: "",
@@ -166,6 +162,9 @@ export default function AdminDashboardPage() {
       setCounts(data.counts || {});
       setPackages(data.packages || []);
       setEmailLogs(data.emailLogs || []);
+      setCustomerStats(data.customerStats || { total: 0, completeProfiles: 0 });
+      const warehouseData = await apiFetch("/api/admin/warehouse");
+      setWarehouseForm(warehouseData.warehouse || getWarehouseAddresses().air);
       setErrorBanner("");
     } catch (err) {
       if (err.status === 401 || err.status === 403) {
@@ -188,9 +187,66 @@ export default function AdminDashboardPage() {
     };
   }, [loadOverview]);
 
+  useEffect(() => {
+    if (activeTab !== "compose" || emailRecipient !== "one") return undefined;
+    let active = true;
+    setCustomerLoading(true);
+    const timer = setTimeout(async () => {
+      try {
+        const data = await apiFetch(`/api/admin/customers?q=${encodeURIComponent(customerSearch)}`);
+        if (active) setCustomerOptions(data.customers || []);
+      } catch (err) {
+        if (active) setErrorBanner(err.message || "Could not load customers.");
+      } finally {
+        if (active) setCustomerLoading(false);
+      }
+    }, 250);
+    return () => { active = false; clearTimeout(timer); };
+  }, [activeTab, emailRecipient, customerSearch]);
+
   const handleLogout = async () => {
     await logoutUser();
     navigate("/login");
+  };
+
+  const saveWarehouse = async (event) => {
+    event.preventDefault();
+    setBusyAction(true);
+    setErrorBanner("");
+    setAdminNotice("");
+    try {
+      const data = await apiFetch("/api/admin/warehouse", { method: "PUT", body: JSON.stringify(warehouseForm) });
+      setWarehouseForm(data.warehouse);
+      setAdminNotice("China warehouse details saved. Customers will see the new address after refreshing.");
+    } catch (err) {
+      setErrorBanner(err.message || "Could not save warehouse details.");
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const sendAdminEmail = async (event) => {
+    event.preventDefault();
+    const recipient = emailRecipient === "all" ? "all" : selectedCustomerId;
+    if (recipient !== "all" && !recipient) {
+      setErrorBanner("Search for and select a customer first.");
+      return;
+    }
+    if (recipient === "all" && !window.confirm(`Send this email to all ${customerStats.total} customers? Each customer receives a separate email.`)) return;
+    setBusyAction(true);
+    setErrorBanner("");
+    setAdminNotice("");
+    try {
+      const result = await apiFetch("/api/admin/email", { method: "POST", body: JSON.stringify({ recipient, subject: emailSubject, message: emailMessage }) });
+      setAdminNotice(`Email sent to ${result.sent} customer${result.sent === 1 ? "" : "s"}${result.failed ? `; ${result.failed} failed` : ""}.`);
+      setEmailSubject("");
+      setEmailMessage("");
+      await loadOverview();
+    } catch (err) {
+      setErrorBanner(err.message || "Could not send the email.");
+    } finally {
+      setBusyAction(false);
+    }
   };
 
   const openReceiveModal = (pkg) => {
@@ -230,16 +286,13 @@ export default function AdminDashboardPage() {
   };
 
   const openInvoiceModal = (pkg) => {
-    const channel = pkg.preferredChannel || "air";
-    const weight = pkg.weightKg || 1;
     setInvoicePkg(pkg);
     setInvoiceForm({
-      channel,
-      weightKg: String(weight),
-      ratePerKg: String(suggestRate(channel, weight)),
-      ddpFee: "0",
-      extraFee: "0",
-      notes: "",
+      airRatePerKg: String(pkg.shippingRates?.air?.ratePerKg || 18),
+      airExtraFee: String(pkg.shippingRates?.air?.extraFee || 0),
+      seaRatePerKg: String(pkg.shippingRates?.sea?.ratePerKg || 8),
+      seaExtraFee: String(pkg.shippingRates?.sea?.extraFee || 0),
+      notes: pkg.shippingRates?.air?.notes || "",
     });
   };
 
@@ -249,16 +302,9 @@ export default function AdminDashboardPage() {
     setBusyAction(true);
     setErrorBanner("");
     try {
-      await apiFetch(`/api/admin/packages/${invoicePkg.id}/ship-out-invoice`, {
+      await apiFetch(`/api/admin/packages/${invoicePkg.id}/shipping-rates`, {
         method: "POST",
-        body: JSON.stringify({
-          channel: invoiceForm.channel,
-          weightKg: Number(invoiceForm.weightKg),
-          ratePerKg: Number(invoiceForm.ratePerKg),
-          ddpFee: Number(invoiceForm.ddpFee) || 0,
-          extraFee: Number(invoiceForm.extraFee) || 0,
-          notes: invoiceForm.notes,
-        }),
+        body: JSON.stringify(Object.fromEntries(Object.entries(invoiceForm).map(([key, value]) => [key, key === "notes" ? value : Number(value)]))),
       });
       setInvoicePkg(null);
       await loadOverview();
@@ -338,11 +384,6 @@ export default function AdminDashboardPage() {
     }
   };
 
-  const previewInvoiceTotal =
-    (Number(invoiceForm.weightKg) || 0) * (Number(invoiceForm.ratePerKg) || 0) +
-    (Number(invoiceForm.ddpFee) || 0) +
-    (Number(invoiceForm.extraFee) || 0);
-
   return (
     <div className="min-h-screen bg-[#F4F5F7] text-[#0B1320] pt-20 sm:pt-24 pb-16">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
@@ -357,18 +398,19 @@ export default function AdminDashboardPage() {
             </button>
           </div>
         )}
+        {adminNotice && <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">{adminNotice}</div>}
 
         {/* Header */}
         <div className="bg-[#0B1320] text-white rounded-2xl p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <div className="font-mono text-[11px] uppercase tracking-wider text-[#FFB000] font-bold">
-              ClearLine Operations Admin
+              Parcel Admin
             </div>
             <h1 className="text-xl sm:text-2xl font-extrabold mt-0.5">
-              Warehouse Intake, Invoicing &amp; Corridor Dispatch
+              Manage parcels and customer updates
             </h1>
             <p className="text-xs text-slate-300 mt-1">
-              Signed in as {admin?.name} ({admin?.email}) · All stage updates email both Client and Admin simultaneously.
+              Signed in as {admin?.name} ({admin?.email}). Parcel updates are emailed automatically.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -399,15 +441,17 @@ export default function AdminDashboardPage() {
         </div>
 
         {/* Summary KPI Strip */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-9 gap-3">
           {[
-            { label: "Total", value: counts.total ?? 0 },
-            { label: "Incoming", value: counts.incoming_logged ?? 0 },
-            { label: "Received", value: counts.received ?? 0 },
-            { label: "Ship Req", value: counts.ship_out_requested ?? 0 },
-            { label: "Pending Pay", value: counts.pending_payment ?? 0 },
-            { label: "Needs Approval", value: counts.payment_submitted ?? 0, highlight: true },
-            { label: "Shipped / Transit", value: (counts.shipped_out ?? 0) + (counts.in_transit ?? 0) },
+            { label: "Total packages", value: counts.total ?? 0 },
+            { label: "In Review", value: (counts.in_review ?? 0) + (counts.incoming_logged ?? 0) },
+            { label: "At warehouse", value: counts.received ?? 0 },
+            { label: "Shipping requested", value: counts.ship_out_requested ?? 0 },
+            { label: "Awaiting payment", value: counts.pending_payment ?? 0 },
+            { label: "Payment review", value: counts.payment_submitted ?? 0, highlight: true },
+            { label: "Shipped or in transit", value: (counts.shipped_out ?? 0) + (counts.in_transit ?? 0) },
+            { label: "Customers", value: customerStats.total },
+            { label: "Profiles complete", value: customerStats.completeProfiles },
           ].map((k) => (
             <div
               key={k.label}
@@ -428,7 +472,7 @@ export default function AdminDashboardPage() {
         {/* Tabs & Search */}
         <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
           <div className="px-5 py-4 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => setActiveTab("queue")}
@@ -438,7 +482,7 @@ export default function AdminDashboardPage() {
                     : "bg-slate-100 text-slate-700 hover:bg-slate-200"
                 }`}
               >
-                Shipments Queue ({packages.length})
+                Packages ({packages.length})
               </button>
               <button
                 type="button"
@@ -450,7 +494,13 @@ export default function AdminDashboardPage() {
                 }`}
               >
                 <Mail className="w-3.5 h-3.5" />
-                Mail Dispatch Log ({emailLogs.length})
+                Email History ({emailLogs.length})
+              </button>
+              <button type="button" onClick={() => { setActiveTab("warehouse"); setAdminNotice(""); }} className={`px-3.5 py-2 rounded-lg font-mono text-xs font-bold uppercase cursor-pointer ${activeTab === "warehouse" ? "bg-[#0B1320] text-[#FFB000]" : "bg-slate-100 text-slate-700 hover:bg-slate-200"}`}>
+                China Warehouse
+              </button>
+              <button type="button" onClick={() => { setActiveTab("compose"); setAdminNotice(""); }} className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg font-mono text-xs font-bold uppercase cursor-pointer ${activeTab === "compose" ? "bg-[#0B1320] text-[#FFB000]" : "bg-slate-100 text-slate-700 hover:bg-slate-200"}`}>
+                <Send className="w-3.5 h-3.5" /> Send email
               </button>
             </div>
 
@@ -462,13 +512,37 @@ export default function AdminDashboardPage() {
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search CLE#, CN#, Suite, Email…"
+                    placeholder="Search CLE#, CN#, Suite, Emailâ€¦"
                     className="pl-9 pr-3 py-2 rounded-xl border border-slate-300 text-sm w-full sm:w-64 outline-none focus:border-[#F45B0B]"
                   />
                 </div>
               </div>
             )}
           </div>
+
+          {activeTab === "warehouse" && (
+            <form onSubmit={saveWarehouse} className="grid gap-4 p-5 sm:grid-cols-2 sm:p-6">
+              <div className="sm:col-span-2"><h2 className="text-base font-bold text-[#0B1320]">China warehouse receiving details</h2><p className="mt-1 text-xs text-slate-500">Updates the address shown to customers in their account and copy-address details.</p></div>
+              {[["recipientCn", "Recipient name (Chinese)"], ["recipientEn", "Recipient name (English)"], ["phone", "Warehouse phone"], ["markingCode", "Customer marking code"], ["postcode", "Postcode (optional)"], ["addressCn", "Warehouse address (Chinese)"], ["addressEn", "Warehouse address (English)"]].map(([key, label]) => (
+                <label key={key} className={`block text-xs font-bold text-slate-600 ${key.startsWith("address") ? "sm:col-span-2" : ""}`}>
+                  {label}
+                  {key.startsWith("address") ? <textarea required={key !== "postcode"} rows={3} maxLength={500} value={warehouseForm[key] || ""} onChange={(event) => setWarehouseForm({ ...warehouseForm, [key]: event.target.value })} className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-normal" /> : <input required={key !== "postcode"} maxLength={key === "phone" ? 40 : 100} value={warehouseForm[key] || ""} onChange={(event) => setWarehouseForm({ ...warehouseForm, [key]: event.target.value })} className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-normal" />}
+                </label>
+              ))}
+              <div className="sm:col-span-2"><button disabled={busyAction} className="rounded-xl bg-[#0B1320] px-5 py-3 text-sm font-bold text-white disabled:opacity-60">{busyAction ? "Saving..." : "Save warehouse address"}</button></div>
+            </form>
+          )}
+
+          {activeTab === "compose" && (
+            <form onSubmit={sendAdminEmail} className="mx-auto grid w-full max-w-2xl gap-4 p-5 sm:p-6">
+              <div><h2 className="text-base font-bold text-[#0B1320]">Send an email</h2><p className="mt-1 text-xs text-slate-500">Choose one customer or send the same message to everyone.</p></div>
+              <label className="block text-xs font-bold text-slate-600">Recipients<select value={emailRecipient} onChange={(event) => setEmailRecipient(event.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal"><option value="one">One customer</option><option value="all">All customers ({customerStats.total})</option></select></label>
+              {emailRecipient === "one" && <div className="grid gap-2"><label className="block text-xs font-bold text-slate-600">Find a customer<input type="search" maxLength={80} value={customerSearch} onChange={(event) => { setCustomerSearch(event.target.value); setSelectedCustomerId(""); }} placeholder="Search name, email or suite" className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-normal" /></label><label className="block text-xs font-bold text-slate-600">Customer<select required disabled={customerLoading} value={selectedCustomerId} onChange={(event) => setSelectedCustomerId(event.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal"><option value="">{customerLoading ? "Loading customers..." : "Select a customer"}</option>{customerOptions.map((customer) => <option key={customer.id} value={customer.id}>{customer.name} / {customer.suiteId} / {customer.email}</option>)}</select></label></div>}
+              <label className="block text-xs font-bold text-slate-600">Subject<input required minLength={3} maxLength={120} value={emailSubject} onChange={(event) => setEmailSubject(event.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-normal" /></label>
+              <label className="block text-xs font-bold text-slate-600">Message<textarea required minLength={2} maxLength={5000} rows={7} value={emailMessage} onChange={(event) => setEmailMessage(event.target.value)} className="mt-1.5 w-full resize-y rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-normal" /></label>
+              <button disabled={busyAction} className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#0B1320] px-5 py-3 text-sm font-bold text-white disabled:opacity-60"><Send className="h-4 w-4" />{busyAction ? "Sending..." : emailRecipient === "all" ? `Email all ${customerStats.total} customers` : "Send email"}</button>
+            </form>
+          )}
 
           {activeTab === "queue" && (
             <>
@@ -492,7 +566,7 @@ export default function AdminDashboardPage() {
               {loading ? (
                 <div className="p-10 flex items-center justify-center gap-2 text-sm text-slate-500">
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  Loading admin queue…
+                  Loading admin queueâ€¦
                 </div>
               ) : packages.length === 0 ? (
                 <div className="p-10 text-center text-sm text-slate-500">
@@ -501,8 +575,8 @@ export default function AdminDashboardPage() {
               ) : (
                 <ul className="divide-y divide-slate-200">
                   {packages.map((pkg) => {
-                    const canReceive = pkg.status === "incoming_logged";
-                    const canCreateInvoice = ["received", "ship_out_requested"].includes(pkg.status);
+                    const canReceive = pkg.status === "in_review" || pkg.status === "incoming_logged";
+                    const canCreateInvoice = pkg.status === "received";
                     const canReviewInvoice =
                       pkg.invoice && ["pending_payment", "payment_submitted"].includes(pkg.status);
                     const canUpdateTracking = [
@@ -534,9 +608,9 @@ export default function AdminDashboardPage() {
                               </span>
                             </div>
                             <div className="text-xs text-slate-600">
-                              <strong>{pkg.userName}</strong> ({pkg.userEmail}) · {pkg.itemDescription}{" "}
-                              ({pkg.quantity}x) ·{" "}
-                              <strong>{pkg.weightKg ? `${pkg.weightKg} kg` : "Unweighed"}</strong> · UK
+                              <strong>{pkg.userName}</strong> ({pkg.userEmail})  |  {pkg.itemDescription}{" "}
+                              ({pkg.quantity}x)  | {" "}
+                              <strong>{pkg.weightKg ? `${pkg.weightKg} kg` : "Unweighed"}</strong>  |  UK
                               Dest: {formatUkAddress(pkg.deliveryAddress)}
                             </div>
                           </div>
@@ -561,7 +635,7 @@ export default function AdminDashboardPage() {
                                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#FFB000] hover:bg-[#F45B0B] text-[#0B1320] hover:text-white font-mono text-xs font-bold uppercase cursor-pointer"
                               >
                                 <FilePlus2 className="w-3.5 h-3.5" />
-                                Ship Out (Create Invoice)
+                                Set Air & Sea Prices
                               </button>
                             )}
 
@@ -613,7 +687,7 @@ export default function AdminDashboardPage() {
                                   Invoice {pkg.invoice.invoiceNo} ({pkg.invoice.status})
                                 </span>
                                 <span className="font-mono font-bold text-[#0B1320]">
-                                  £{Number(pkg.invoice.totalGbp).toFixed(2)} ·{" "}
+                                  £{Number(pkg.invoice.totalGbp).toFixed(2)}  | {" "}
                                   {pkg.invoice.channel?.toUpperCase()} ({pkg.invoice.weightKg} kg)
                                 </span>
                               </div>
@@ -642,23 +716,22 @@ export default function AdminDashboardPage() {
             <div className="divide-y divide-slate-200">
               {emailLogs.length === 0 ? (
                 <div className="p-8 text-center text-sm text-slate-500">
-                  No email notifications logged yet.
+                  No email history yet.
                 </div>
               ) : (
                 emailLogs.map((log) => (
                   <div key={log.id} className="p-4 sm:px-6 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                     <div>
                       <div className="flex items-center gap-2 font-mono">
-                        <span className="font-bold text-[#0B1320]">{log.trackingNo}</span>
-                        <span className="text-slate-400">·</span>
-                        <span className="text-slate-600">{log.suiteId}</span>
+                        <span className="font-bold text-[#0B1320]">{log.eventType === "admin_message" ? "Customer email" : log.trackingNo}</span>
+                        {log.suiteId && <><span className="text-slate-400"> | </span><span className="text-slate-600">{log.suiteId}</span></>}
                         <span className="px-2 py-0.5 rounded bg-slate-100 text-[10px] uppercase font-bold">
-                          {log.provider === "resend" ? `Resend: ${log.status}` : "DB Audit Log"}
+                          {log.status === "sent" ? "Sent" : log.status === "failed" ? "Failed" : "Logged"}
                         </span>
                       </div>
                       <div className="font-bold text-slate-800 mt-0.5">{log.subject}</div>
                       <div className="text-slate-500 mt-0.5">
-                        User: {log.userRecipient} · Admin: {(log.adminRecipients || []).join(", ")}
+                        To: {log.userRecipient}
                       </div>
                       {log.error && <div className="text-red-600 mt-0.5">Error: {log.error}</div>}
                     </div>
@@ -673,13 +746,13 @@ export default function AdminDashboardPage() {
         </div>
       </div>
 
-      {/* ── MODAL: Mark Received ─────────────────────────────────────── */}
+      {/* â”€â”€ MODAL: Mark Received â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}
       {receivePkg && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0B1320]/60 backdrop-blur-xs">
           <div className="bg-white rounded-2xl max-w-md w-full border border-slate-200 shadow-xl">
             <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
               <span className="font-mono text-xs uppercase font-bold">
-                Mark Received — {receivePkg.trackingNo}
+                Mark Received â€” {receivePkg.trackingNo}
               </span>
               <button onClick={() => setReceivePkg(null)} className="p-1 cursor-pointer">
                 <X className="w-4 h-4" />
@@ -749,7 +822,7 @@ export default function AdminDashboardPage() {
                   disabled={busyAction}
                   className="px-5 py-2.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-mono text-xs font-bold uppercase cursor-pointer"
                 >
-                  {busyAction ? "Saving…" : "Confirm Received & Notify"}
+                  {busyAction ? "Saving..." : "Confirm Received & Notify"}
                 </button>
               </div>
             </form>
@@ -757,155 +830,41 @@ export default function AdminDashboardPage() {
         </div>
       )}
 
-      {/* ── MODAL: Ship Out (Create Invoice) ─────────────────────────── */}
+      {/* â”€â”€ MODAL: Set Air and Sea Prices â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}
       {invoicePkg && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0B1320]/60 backdrop-blur-xs">
           <div className="bg-white rounded-2xl max-w-md w-full border border-slate-200 shadow-xl">
             <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
               <span className="font-mono text-xs uppercase font-bold">
-                Ship Out (Create Invoice) — {invoicePkg.trackingNo}
+                Set Air and Sea Prices â€” {invoicePkg.trackingNo}
               </span>
               <button onClick={() => setInvoicePkg(null)} className="p-1 cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <form onSubmit={submitCreateInvoice} className="p-6 space-y-3.5">
-              <p className="text-xs text-slate-600 bg-amber-50 border border-amber-200 rounded-xl p-3">
-                Creating this invoice puts Ship Out in <strong>Pending Payment</strong> until the client pays and uploads confirmation.
-              </p>
-
+            <form onSubmit={submitCreateInvoice} className="p-6 space-y-4">
+              <p className="text-xs text-slate-600 bg-sky-50 border border-sky-200 rounded-xl p-3">Set both shipping prices. The customer chooses a method and receives its invoice after selecting Ship Out.</p>
+              <p className="text-xs font-semibold text-slate-700">Verified package weight: {invoicePkg.weightKg} kg</p>
               <div className="grid grid-cols-2 gap-3">
-                <label className="block">
-                  <span className="block font-mono text-[11px] uppercase font-bold text-slate-600 mb-1">
-                    Channel
-                  </span>
-                  <select
-                    value={invoiceForm.channel}
-                    onChange={(e) => {
-                      const ch = e.target.value;
-                      setInvoiceForm((prev) => ({
-                        ...prev,
-                        channel: ch,
-                        ratePerKg: String(suggestRate(ch, prev.weightKg)),
-                      }));
-                    }}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white"
-                  >
-                    <option value="air">Air Freight</option>
-                    <option value="sea">Sea Freight</option>
-                    <option value="land">Land Truck</option>
-                  </select>
-                </label>
-
-                <label className="block">
-                  <span className="block font-mono text-[11px] uppercase font-bold text-slate-600 mb-1">
-                    Weight (kg) *
-                  </span>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0.01"
-                    required
-                    value={invoiceForm.weightKg}
-                    onChange={(e) => {
-                      const w = e.target.value;
-                      setInvoiceForm((prev) => ({
-                        ...prev,
-                        weightKg: w,
-                        ratePerKg: String(suggestRate(prev.channel, w)),
-                      }));
-                    }}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono text-sm"
-                  />
-                </label>
+                {[["airRatePerKg", "Air price (£/kg)"], ["airExtraFee", "Air extra (£)"], ["seaRatePerKg", "Sea price (£/kg)"], ["seaExtraFee", "Sea extra (£)"]].map(([key, label]) => <label key={key} className="text-xs font-bold text-slate-600">{label}<input type="number" min={key.endsWith("RatePerKg") ? "0.01" : "0"} step="0.01" required value={invoiceForm[key]} onChange={(e) => setInvoiceForm({ ...invoiceForm, [key]: e.target.value })} className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300 font-mono text-sm" /></label>)}
               </div>
-
-              <div className="grid grid-cols-3 gap-2">
-                <label className="block">
-                  <span className="block font-mono text-[10px] uppercase font-bold text-slate-600 mb-1">
-                    Rate (£/kg)
-                  </span>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0.01"
-                    required
-                    value={invoiceForm.ratePerKg}
-                    onChange={(e) => setInvoiceForm({ ...invoiceForm, ratePerKg: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono text-sm"
-                  />
-                </label>
-                <label className="block">
-                  <span className="block font-mono text-[10px] uppercase font-bold text-slate-600 mb-1">
-                    DDP Fee (£)
-                  </span>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={invoiceForm.ddpFee}
-                    onChange={(e) => setInvoiceForm({ ...invoiceForm, ddpFee: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono text-sm"
-                  />
-                </label>
-                <label className="block">
-                  <span className="block font-mono text-[10px] uppercase font-bold text-slate-600 mb-1">
-                    Extra (£)
-                  </span>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={invoiceForm.extraFee}
-                    onChange={(e) => setInvoiceForm({ ...invoiceForm, extraFee: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono text-sm"
-                  />
-                </label>
-              </div>
-
-              <input
-                type="text"
-                value={invoiceForm.notes}
-                onChange={(e) => setInvoiceForm({ ...invoiceForm, notes: e.target.value })}
-                placeholder="Optional invoice notes (e.g. Consolidation repacking included)"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
-              />
-
-              <div className="rounded-xl bg-[#0B1320] text-white px-4 py-3 flex items-center justify-between">
-                <span className="font-mono text-xs uppercase text-white/70">Invoice Total</span>
-                <span className="font-mono text-lg font-extrabold text-[#FFB000]">
-                  £{previewInvoiceTotal.toFixed(2)}
-                </span>
-              </div>
-
+              <input type="text" value={invoiceForm.notes} onChange={(e) => setInvoiceForm({ ...invoiceForm, notes: e.target.value })} placeholder="Optional invoice notes" className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm" />
               <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setInvoicePkg(null)}
-                  className="px-4 py-2 font-mono text-xs uppercase font-bold text-slate-600 cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={busyAction}
-                  className="px-5 py-2.5 rounded-lg bg-[#FFB000] hover:bg-[#F45B0B] text-[#0B1320] hover:text-white font-mono text-xs font-bold uppercase cursor-pointer"
-                >
-                  {busyAction ? "Creating…" : "Create Invoice & Pend Ship Out"}
-                </button>
+                <button type="button" onClick={() => setInvoicePkg(null)} className="px-4 py-2 font-mono text-xs uppercase font-bold text-slate-600 cursor-pointer">Cancel</button>
+                <button type="submit" disabled={busyAction} className="px-5 py-2.5 rounded-lg bg-[#FFB000] hover:bg-[#F45B0B] text-[#0B1320] hover:text-white font-mono text-xs font-bold uppercase cursor-pointer">{busyAction ? "Saving…" : "Save Shipping Prices"}</button>
               </div>
             </form>
           </div>
         </div>
       )}
 
-      {/* ── MODAL: Review & Approve Invoice ──────────────────────────── */}
+      {/* â”€â”€ MODAL: Review & Approve Invoice â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}
       {reviewPkg && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0B1320]/60 backdrop-blur-xs">
           <div className="bg-white rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto border border-slate-200 shadow-xl">
             <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
               <span className="font-mono text-xs uppercase font-bold">
-                Invoice Approval — {reviewPkg.invoice?.invoiceNo}
+                Invoice Approval â€” {reviewPkg.invoice?.invoiceNo}
               </span>
               <button onClick={() => setReviewPkg(null)} className="p-1 cursor-pointer">
                 <X className="w-4 h-4" />
@@ -973,7 +932,7 @@ export default function AdminDashboardPage() {
                   className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-mono text-xs font-bold uppercase cursor-pointer disabled:opacity-50"
                 >
                   <CheckCircle2 className="w-4 h-4" />
-                  Approve Invoice → Package Shipped Out
+                  Approve Invoice â†’ Package Shipped Out
                 </button>
               </div>
 
@@ -1007,13 +966,13 @@ export default function AdminDashboardPage() {
         </div>
       )}
 
-      {/* ── MODAL: Update Tracking China -> Doorstep ─────────────────── */}
+      {/* â”€â”€ MODAL: Update Tracking China -> Doorstep â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}
       {trackPkg && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0B1320]/60 backdrop-blur-xs">
           <div className="bg-white rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto border border-slate-200 shadow-xl">
             <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
               <span className="font-mono text-xs uppercase font-bold">
-                Update China → Doorstep Tracking — {trackPkg.trackingNo}
+                Update China â†’ Doorstep Tracking â€” {trackPkg.trackingNo}
               </span>
               <button onClick={() => setTrackPkg(null)} className="p-1 cursor-pointer">
                 <X className="w-4 h-4" />
@@ -1119,7 +1078,7 @@ export default function AdminDashboardPage() {
                   disabled={busyAction}
                   className="px-5 py-2.5 rounded-lg bg-[#0B1320] hover:bg-[#F45B0B] text-white font-mono text-xs font-bold uppercase cursor-pointer"
                 >
-                  {busyAction ? "Updating…" : "Post Update & Email Both"}
+                  {busyAction ? "Updatingâ€¦" : "Post Update & Email Both"}
                 </button>
               </div>
             </form>

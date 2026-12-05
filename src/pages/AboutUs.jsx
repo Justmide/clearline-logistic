@@ -4,7 +4,6 @@ import { Plane, Ship, Package, ShieldCheck, CheckCircle2, ArrowRight } from "luc
 const facts = [
   { label: "Specialty", value: "China ➔ UK Logistics Corridor" },
   { label: "China Hubs", value: "Shenzhen, Guangzhou, Yiwu" },
-  { label: "UK Hubs", value: "London Heathrow & Felixstowe" },
   { label: "Customs Clearance", value: "100% HMRC DDP Compliant" },
 ];
 

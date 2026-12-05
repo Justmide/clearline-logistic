@@ -11,7 +11,7 @@ import {
   checkRateLimit,
   sanitizeText,
 } from "../lib/security.js";
-import { getWarehouseAddresses } from "../lib/warehouses.js";
+import { getConfiguredWarehouseAddresses } from "../lib/warehouses.js";
 import {
   authenticateRequest,
   requireAuth,
@@ -176,7 +176,7 @@ authRoutes.post("/login", async (c) => {
 
     return c.json({
       user: serializeUser(user),
-      warehouses: user.role === "admin" || serializeUser(user).profileComplete ? getWarehouseAddresses(user.suiteId) : [],
+      warehouses: user.role === "admin" || serializeUser(user).profileComplete ? await getConfiguredWarehouseAddresses(db, user.suiteId) : [],
     });
   });
 });
@@ -194,7 +194,7 @@ authRoutes.get("/me", async (c) => {
 
     return c.json({
       user: serializeUser(user),
-      warehouses: user.role === "admin" || serializeUser(user).profileComplete ? getWarehouseAddresses(user.suiteId) : [],
+      warehouses: user.role === "admin" || serializeUser(user).profileComplete ? await getConfiguredWarehouseAddresses(db, user.suiteId) : [],
     });
   });
 });
@@ -253,7 +253,7 @@ authRoutes.put("/profile", async (c) => {
     const updated = await db.collection("users").findOne({ _id: new ObjectId(user._id) });
     return c.json({
       user: serializeUser(updated),
-      warehouses: getWarehouseAddresses(updated.suiteId),
+      warehouses: await getConfiguredWarehouseAddresses(db, updated.suiteId),
     });
   });
 });

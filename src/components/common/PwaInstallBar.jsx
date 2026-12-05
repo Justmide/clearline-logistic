@@ -1,7 +1,10 @@
 import { useEffect, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { Download, X } from "lucide-react";
 
 export default function PwaInstallBar() {
+  const location = useLocation();
+  const dashboardOpen = location.pathname === "/dashboard";
   const [deferredPrompt, setDeferredPrompt] = useState(null);
   const [dismissed, setDismissed] = useState(() => {
     try {
@@ -13,6 +16,13 @@ export default function PwaInstallBar() {
 
   useEffect(() => {
     const handler = (e) => {
+      let wasDismissed = false;
+      try {
+        wasDismissed = sessionStorage.getItem("clearline_pwa_dismissed") === "1";
+      } catch {
+        // If storage is unavailable, keep the in-app install action enabled.
+      }
+      if (wasDismissed) return;
       e.preventDefault();
       setDeferredPrompt(e);
     };
@@ -43,7 +53,7 @@ export default function PwaInstallBar() {
   };
 
   return (
-    <div className="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-6 sm:w-80 z-40 rounded-xl bg-[#0B1320] text-white border border-white/15 shadow-xl px-4 py-3 flex items-center justify-between gap-3">
+    <div className={`fixed ${dashboardOpen ? "bottom-20" : "bottom-4"} left-4 right-4 z-40 flex items-center justify-between gap-3 rounded-xl border border-white/15 bg-[#0B1320] px-4 py-3 text-white shadow-xl sm:bottom-4 sm:left-auto sm:right-6 sm:w-80`}>
       <div className="min-w-0">
         <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#FFB000]">
           Install ClearLine App

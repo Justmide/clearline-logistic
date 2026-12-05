@@ -36,7 +36,7 @@ export default function TrackPage() {
             Track Your Shipment
           </h1>
           <p className="text-sm text-slate-600 mt-1">
-            Enter your ClearLine tracking ID (e.g. CLE-12345-UK) or Chinese domestic courier number.
+            Enter your ClearLine tracking ID (e.g. CLE-12345-UK).
           </p>
 
           <form onSubmit={handleTrack} className="mt-5 flex flex-col sm:flex-row gap-2.5">

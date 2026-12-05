@@ -5,7 +5,6 @@ import {
   Copy,
   Check,
   Plus,
-  LogOut,
   MapPin,
   Clock,
   Plane,
@@ -14,14 +13,17 @@ import {
   X,
   Loader2,
   FileText,
-  Mail,
-  Send,
   AlertCircle,
   ChevronDown,
   ChevronUp,
   Edit3,
   CheckCircle2,
   Search,
+  Bell,
+  Settings,
+  MessageCircle,
+  Mail,
+  Send,
 } from "lucide-react";
 import {
   getCurrentUser,
@@ -30,7 +32,7 @@ import {
   updateProfile,
 } from "../utils/auth";
 import { apiFetch, getUploadUrl, lookupUkPostcode } from "../utils/api";
-import { getWarehouseAddresses, formatUkAddress } from "../utils/warehouses";
+import { getWarehouseAddresses } from "../utils/warehouses";
 
 function RequiredProfile({ user }) {
   const [form, setForm] = useState({ firstName: "", lastName: "", phone: "", line1: "", line2: "", city: "", county: "", postcode: "" });
@@ -43,10 +45,14 @@ function RequiredProfile({ user }) {
       window.location.reload();
     } catch (err) { setError(err.message || "Could not save your details."); setSaving(false); }
   };
-  return <main className="min-h-screen bg-[#F4F5F7] px-4 py-14"><div className="mx-auto max-w-xl rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 shadow-sm"><p className="text-xs uppercase tracking-widest text-[#F45B0B] font-bold">One-time setup</p><h1 className="mt-2 text-2xl font-bold text-[#0B1320]">Complete your UK delivery profile</h1><p className="mt-2 mb-6 text-sm text-slate-600">You can browse the site now. Shipping features unlock after you add these details.</p>{error && <p role="alert" className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}<form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">{[["firstName","First name"],["lastName","Last name"],["phone","Phone number"],["line1","Address line 1"],["line2","Address line 2 (optional)"],["city","Town or city"],["postcode","UK postcode"]].map(([key,label])=><label key={key} className="text-sm font-semibold text-slate-800">{label}<input required={!key.endsWith("2")} autoComplete={key=== "firstName" ? "given-name" : key === "lastName" ? "family-name" : key === "phone" ? "tel" : undefined} maxLength={key==="phone"?32:180} value={form[key]} onChange={e=>setForm({...form,[key]:e.target.value})} className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2.5 font-normal" /></label>)}<label className="text-sm font-semibold text-slate-800">Country<select value="United Kingdom" disabled className="mt-1.5 w-full rounded-lg border border-slate-300 bg-slate-100 px-3 py-2.5 font-normal"><option>United Kingdom</option></select></label><div className="sm:col-span-2"><button disabled={saving} className="rounded-xl bg-[#0B1320] px-5 py-3 font-bold text-white disabled:opacity-60">{saving ? "Saving…" : "Save profile and continue"}</button></div></form><p className="mt-5 text-xs text-slate-500">Signed in as {user.email}. Your profile is used for delivery details.</p></div></main>;
+  return <main className="min-h-screen bg-[#F4F5F7] px-4 py-14"><div className="mx-auto max-w-xl rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 shadow-sm"><p className="text-xs uppercase tracking-widest text-[#F45B0B] font-bold">One-time setup</p><h1 className="mt-2 text-2xl font-bold text-[#0B1320]">Complete your UK delivery profile</h1><p className="mt-2 mb-6 text-sm text-slate-600">You can browse the site now. Shipping features unlock after you add these details.</p>{error && <p role="alert" className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-800">{error}</p>}<form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">{[["firstName","First name"],["lastName","Last name"],["phone","Phone number"],["line1","Address line 1"],["line2","Address line 2 (optional)"],["city","Town or city"],["postcode","UK postcode"]].map(([key,label])=><label key={key} className="text-sm font-semibold text-slate-800">{label}<input required={!key.endsWith("2")} autoComplete={key=== "firstName" ? "given-name" : key === "lastName" ? "family-name" : key === "phone" ? "tel" : undefined} maxLength={key==="phone"?32:180} value={form[key]} onChange={e=>setForm({...form,[key]:e.target.value})} className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2.5 font-normal" /></label>)}<label className="text-sm font-semibold text-slate-800">Country<select value="United Kingdom" disabled className="mt-1.5 w-full rounded-lg border border-slate-300 bg-slate-100 px-3 py-2.5 font-normal"><option>United Kingdom</option></select></label><div className="sm:col-span-2"><button disabled={saving} className="rounded-xl bg-[#0B1320] px-5 py-3 font-bold text-white disabled:opacity-60">{saving ? "Saving..." : "Save profile and continue"}</button></div></form><p className="mt-5 text-xs text-slate-500">Signed in as {user.email}. Your profile is used for delivery details.</p></div></main>;
 }
 
 const STATUS_META = {
+  in_review: {
+    label: "In Review",
+    badge: "bg-amber-50 border-amber-300 text-amber-900",
+  },
   incoming_logged: {
     label: "Incoming Logged",
     badge: "bg-slate-100 border-slate-300 text-slate-800",
@@ -68,7 +74,7 @@ const STATUS_META = {
     badge: "bg-indigo-50 border-indigo-300 text-indigo-800",
   },
   shipped_out: {
-    label: "Package Shipped Out",
+    label: "On the Way",
     badge: "bg-emerald-50 border-emerald-300 text-emerald-800",
   },
   export_customs: {
@@ -76,7 +82,7 @@ const STATUS_META = {
     badge: "bg-emerald-50 border-emerald-300 text-emerald-800",
   },
   in_transit: {
-    label: "In Transit (China → UK)",
+    label: "In Transit",
     badge: "bg-blue-50 border-blue-300 text-blue-800",
   },
   uk_arrived: {
@@ -98,12 +104,12 @@ const STATUS_META = {
 };
 
 const COURIERS = [
-  "SF Express (顺丰速运)",
-  "ZTO Express (中通快递)",
-  "YTO Express (圆通速递)",
-  "J&T Express (极兔速递)",
-  "STO Express (申通快递)",
-  "Yunda Express (韵达快递)",
+  "SF Express",
+  "ZTO Express",
+  "YTO Express",
+  "J&T Express",
+  "STO Express",
+  "Yunda Express",
   "Cainiao / Factory Direct",
 ];
 
@@ -128,10 +134,19 @@ export default function DashboardPage() {
   const [packages, setPackages] = useState([]);
   const [notifications, setNotifications] = useState([]);
   const [errorBanner, setErrorBanner] = useState("");
+  const [activePage, setActivePage] = useState("home");
+  const [showNotifications, setShowNotifications] = useState(false);
+  const [showSupport, setShowSupport] = useState(false);
+  const [supportTicketOpen, setSupportTicketOpen] = useState(false);
+  const [supportSubject, setSupportSubject] = useState("");
+  const [supportMessage, setSupportMessage] = useState("");
+  const [trackingQuery, setTrackingQuery] = useState("");
 
-  // Warehouse address toggle ('air' | 'sea')
-  const [addressChannel, setAddressChannel] = useState("air");
+  // A single shared China receiving address.
+  const addressChannel = "air";
+  const [showWarehouseAddress, setShowWarehouseAddress] = useState(false);
   const [copiedKey, setCopiedKey] = useState("");
+  const [warehouseAddresses, setWarehouseAddresses] = useState(() => getWarehouseAddresses(getCurrentUser()?.suiteId));
 
   // Expanded package timeline map
   const [expandedPkg, setExpandedPkg] = useState({});
@@ -148,21 +163,6 @@ export default function DashboardPage() {
     notes: "",
   });
   const [submittingIncoming, setSubmittingIncoming] = useState(false);
-
-  // Ship Out modal
-  const [shipOutPkg, setShipOutPkg] = useState(null);
-  const [shipOutForm, setShipOutForm] = useState({
-    channel: "air",
-    recipientName: "",
-    phone: "",
-    line1: "",
-    line2: "",
-    city: "",
-    county: "",
-    postcode: "",
-    notes: "",
-  });
-  const [submittingShipOut, setSubmittingShipOut] = useState(false);
 
   // Payment confirmation upload modal
   const [payPkg, setPayPkg] = useState(null);
@@ -182,6 +182,12 @@ export default function DashboardPage() {
   const [savingProfile, setSavingProfile] = useState(false);
   const [postcodeLookupMsg, setPostcodeLookupMsg] = useState("");
 
+  useEffect(() => {
+    const openNotifications = () => setShowNotifications(true);
+    window.addEventListener("clearline:open-notifications", openNotifications);
+    return () => window.removeEventListener("clearline:open-notifications", openNotifications);
+  }, []);
+
   const loadDashboard = useCallback(async () => {
     try {
       const sessionData = await refreshSession();
@@ -190,6 +196,9 @@ export default function DashboardPage() {
         return;
       }
       setUser(sessionData.user);
+      if (sessionData.warehouses?.air && sessionData.warehouses?.sea) {
+        setWarehouseAddresses(sessionData.warehouses);
+      }
 
       if (!sessionData.user.profileComplete && sessionData.user.role !== "admin") {
         setPackages([]);
@@ -232,8 +241,13 @@ export default function DashboardPage() {
   if (!user) return null;
   if (!user.profileComplete && user.role !== "admin") return <RequiredProfile user={user} />;
 
-  const warehouses = getWarehouseAddresses(user.suiteId);
-  const activeWarehouse = warehouses[addressChannel];
+  const warehouses = warehouseAddresses;
+  const activeWarehouse = warehouses.air;
+  const visiblePackages = activePage === "home"
+    ? packages.slice(0, 3)
+    : activePage === "tracking" && trackingQuery.trim()
+      ? packages.filter((pkg) => `${pkg.trackingNo} ${pkg.domesticTracking}`.toLowerCase().includes(trackingQuery.trim().toLowerCase()))
+      : packages;
 
   const copyText = (key, text) => {
     navigator.clipboard.writeText(text);
@@ -244,23 +258,6 @@ export default function DashboardPage() {
   const handleLogout = async () => {
     await logoutUser();
     navigate("/login");
-  };
-
-  const openShipOutModal = (pkg) => {
-    setShipOutPkg(pkg);
-    // Auto-populate UK delivery address from user profile (or existing package address)
-    const addr = pkg.deliveryAddress?.line1 ? pkg.deliveryAddress : user.address || {};
-    setShipOutForm({
-      channel: pkg.preferredChannel || "air",
-      recipientName: addr.recipientName || user.name || "",
-      phone: addr.phone || user.phone || "",
-      line1: addr.line1 || "",
-      line2: addr.line2 || "",
-      city: addr.city || "",
-      county: addr.county || "",
-      postcode: addr.postcode || "",
-      notes: "",
-    });
   };
 
   const openProfileModal = () => {
@@ -342,6 +339,7 @@ export default function DashboardPage() {
       });
       setPackages((prev) => [data.package, ...prev]);
       setShowIncomingModal(false);
+      setActivePage("packages");
       setIncomingForm({
         carrier: COURIERS[0],
         domesticTracking: "",
@@ -359,39 +357,6 @@ export default function DashboardPage() {
     }
   };
 
-  const handleShipOutSubmit = async (e) => {
-    e.preventDefault();
-    if (!shipOutPkg || submittingShipOut) return;
-    setSubmittingShipOut(true);
-    setErrorBanner("");
-    try {
-      const data = await apiFetch(`/api/packages/${shipOutPkg.id}/ship-out`, {
-        method: "POST",
-        body: JSON.stringify({
-          channel: shipOutForm.channel,
-          notes: shipOutForm.notes,
-          deliveryAddress: {
-            recipientName: shipOutForm.recipientName,
-            phone: shipOutForm.phone,
-            line1: shipOutForm.line1,
-            line2: shipOutForm.line2,
-            city: shipOutForm.city,
-            county: shipOutForm.county,
-            postcode: shipOutForm.postcode,
-            country: "United Kingdom",
-          },
-        }),
-      });
-      setPackages((prev) => prev.map((p) => (p.id === data.package.id ? data.package : p)));
-      setShipOutPkg(null);
-      loadDashboard();
-    } catch (err) {
-      setErrorBanner(err.message || "Failed to request ship out.");
-    } finally {
-      setSubmittingShipOut(false);
-    }
-  };
-
   const handlePaymentUpload = async (e) => {
     e.preventDefault();
     if (!payPkg || submittingPay) return;
@@ -404,6 +369,16 @@ export default function DashboardPage() {
     finally { setSubmittingPay(false); }
   };
 
+  const handleSelectShipping = async (pkg, channel) => {
+    setSubmittingPay(true); setErrorBanner("");
+    try {
+      const data = await apiFetch(`/api/packages/${pkg.id}/select-shipping`, { method: "POST", body: JSON.stringify({ channel }) });
+      setPackages((prev) => prev.map((item) => item.id === data.package.id ? data.package : item));
+      loadDashboard();
+    } catch (err) { setErrorBanner(err.message || "Could not prepare the shipping invoice."); }
+    finally { setSubmittingPay(false); }
+  };
+
   const ChannelIcon = ({ channel }) => {
     if (channel === "sea") return <Ship className="w-4 h-4 text-[#F45B0B] shrink-0" />;
     if (channel === "land") return <Truck className="w-4 h-4 text-[#F45B0B] shrink-0" />;
@@ -411,7 +386,7 @@ export default function DashboardPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F4F5F7] text-[#0B1320] pt-20 sm:pt-24 pb-16">
+    <div className="min-h-screen bg-[#F6F8FB] text-[#0B1320] pt-20 sm:pt-24 pb-28 md:pb-16">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
         {errorBanner && (
           <div className="px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-red-800 text-sm flex items-center justify-between gap-3">
@@ -425,18 +400,18 @@ export default function DashboardPage() {
           </div>
         )}
 
-        {/* ── Top Suite Bar ─────────────────────────────────────────── */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex items-start sm:items-center gap-4 min-w-0">
-            <div className="w-12 h-12 rounded-xl bg-[#0B1320] text-[#FFB000] flex items-center justify-center font-mono font-bold text-sm shrink-0">
+        {/* â”€â”€ Top Suite Bar â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}
+        {activePage === "home" && <div className="bg-white border border-slate-200 rounded-2xl p-3 sm:rounded-3xl sm:p-7 flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4 shadow-sm">
+          <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+            <div className="w-9 h-9 sm:w-12 sm:h-12 rounded-xl bg-[#0B1320] text-[#FFB000] flex items-center justify-center font-mono font-bold text-xs sm:text-sm shrink-0">
               {user.name ? user.name.slice(0, 2).toUpperCase() : "CL"}
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <h1 className="text-xl font-extrabold tracking-tight text-[#0B1320] truncate">
-                  {user.name}
+                <h1 className="text-sm sm:text-xl font-extrabold tracking-tight text-[#0B1320] truncate">
+                  Welcome back, {user.name?.split(" ")[0] || "there"}
                 </h1>
-                <span className="inline-flex items-center px-2.5 py-0.5 rounded-md bg-[#FFB000] text-[#0B1320] font-mono text-xs font-bold uppercase tracking-wider">
+                <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-[#FFB000] text-[#0B1320] font-mono text-[10px] sm:text-xs font-bold uppercase tracking-wider">
                   {user.suiteId}
                 </span>
                 {user.role === "admin" && (
@@ -444,92 +419,74 @@ export default function DashboardPage() {
                     onClick={() => navigate("/admin")}
                     className="inline-flex items-center px-2.5 py-0.5 rounded-md bg-[#0B1320] text-white font-mono text-[11px] font-bold uppercase cursor-pointer"
                   >
-                    Open Admin Console →
+                    Open Admin Console
                   </button>
                 )}
               </div>
-              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
-                <span className="font-mono">{user.email}</span>
-                <span>·</span>
-                <span>{formatUkAddress(user.address) || "No UK delivery address set"}</span>
+              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] sm:mt-1 sm:gap-x-3 sm:text-xs text-slate-600">
+                <span className="font-mono truncate max-w-[14rem]">{user.email}</span>
                 <button
                   type="button"
                   onClick={openProfileModal}
                   className="inline-flex items-center gap-1 font-mono text-[11px] font-bold text-[#F45B0B] hover:underline cursor-pointer"
                 >
                   <Edit3 className="w-3 h-3" />
-                  Edit UK Address
+                  Delivery details
                 </button>
               </div>
             </div>
           </div>
+        </div>}
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                setIncomingForm((f) => ({ ...f, preferredChannel: addressChannel }));
-                setShowIncomingModal(true);
-              }}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#FFB000] hover:bg-[#F45B0B] text-[#0B1320] hover:text-white font-mono text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              Add Incoming Tracking #
-            </button>
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-slate-200 hover:border-slate-300 bg-white text-slate-700 font-mono text-xs font-bold uppercase cursor-pointer"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              Sign Out
-            </button>
+
+        {showNotifications && <div className="fixed right-4 top-[72px] z-[60] w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl">
+          <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3"><strong className="text-sm">Shipment notifications</strong><button type="button" onClick={() => setShowNotifications(false)} className="text-xs font-semibold text-slate-500">Close</button></div>
+          <div className="max-h-[70vh] overflow-y-auto">{notifications.length === 0 ? <p className="p-4 text-xs text-slate-500">Shipment updates will appear here as parcels move.</p> : notifications.map((notice) => <div key={notice.id} className="border-b border-slate-100 px-4 py-3 text-xs"><div className="flex justify-between gap-2"><strong>{notice.headline}</strong><span className="shrink-0 text-slate-400">{formatDate(notice.createdAt)}</span></div><p className="mt-1 text-slate-500">{notice.trackingNo} | {notice.statusLabel}</p></div>)}</div>
+        </div>}
+
+        {/* â”€â”€ Main Grid â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}
+        {activePage === "home" && <section className="relative isolate overflow-hidden rounded-3xl bg-[#0B1320] px-5 py-6 text-white shadow-sm sm:px-8 sm:py-8">
+          <div aria-hidden="true" className="pointer-events-none absolute -right-10 -top-16 h-56 w-56 rounded-full border-[28px] border-white/5 sm:-right-2 sm:-top-24 sm:h-72 sm:w-72" />
+          <div aria-hidden="true" className="pointer-events-none absolute bottom-0 right-16 h-24 w-24 rounded-full bg-[#F45B0B]/20 blur-2xl" />
+          <div className="relative grid gap-6 sm:grid-cols-[1fr_auto] sm:items-center">
+            <div>
+              <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.18em] text-[#FFD166]">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#FFD166]" /> Your parcel hub
+              </span>
+              <h2 className="mt-4 max-w-lg text-xl font-bold leading-tight sm:text-2xl">A smoother way to bring your parcels home.</h2>
+              <p className="mt-2 max-w-md text-xs leading-5 text-slate-300 sm:text-sm">Add a parcel, follow its progress, and manage your delivery from one place.</p>
+            </div>
+            <div className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.07] px-4 py-3 sm:min-w-56 sm:flex-col sm:items-start sm:gap-2">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#FFB000] text-[#0B1320]"><Package className="h-4 w-4" /></div>
+              <div><p className="text-[10px] font-semibold uppercase tracking-widest text-slate-400">Your account</p><p className="mt-0.5 text-sm font-bold">{packages.length} {packages.length === 1 ? "parcel" : "parcels"} on file</p></div>
+            </div>
           </div>
-        </div>
+        </section>}
+        {activePage === "home" && <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {[["Get package", "Warehouse address", MapPin, () => { setShowWarehouseAddress(true); setActivePage("receiving"); }], ["Add parcel", "Register a parcel", Plus, () => { setActivePage("add"); setShowIncomingModal(true); }], ["Package history", `${packages.length} parcels`, Package, () => setActivePage("packages")], ["Track", "Find a parcel", Search, () => setActivePage("tracking")]].map(([title, detail, Icon, action]) => <button key={title} type="button" onClick={action} className="min-h-28 rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-sm hover:border-[#F45B0B]"><Icon className="h-5 w-5 text-[#F45B0B]" /><span className="mt-3 block text-sm font-bold text-[#0B1320]">{title}</span><span className="mt-1 block text-xs text-slate-500">{detail}</span></button>)}
+        </section>}
+        {activePage === "settings" && <section className="mx-auto w-full max-w-2xl rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><p className="text-[11px] font-bold uppercase tracking-widest text-[#F45B0B]">Settings</p><h2 className="mt-1 text-lg font-bold">Your account</h2><dl className="mt-4 divide-y divide-slate-100 text-sm"><div className="flex justify-between gap-4 py-3"><dt className="text-slate-500">Name</dt><dd className="text-right font-medium">{user.name}</dd></div><div className="flex justify-between gap-4 py-3"><dt className="text-slate-500">Email</dt><dd className="text-right font-medium">{user.email}</dd></div><div className="flex justify-between gap-4 py-3"><dt className="text-slate-500">Phone</dt><dd className="text-right font-medium">{user.phone || "Not set"}</dd></div><div className="flex justify-between gap-4 py-3"><dt className="text-slate-500">Delivery address</dt><dd className="max-w-[65%] text-right font-medium">{user.address?.line1 ? `${user.address.line1}, ${user.address.city || ""} ${user.address.postcode || ""}` : "Not set"}</dd></div></dl><div className="mt-4 flex gap-2"><button type="button" onClick={openProfileModal} className="rounded-xl bg-[#0B1320] px-4 py-2.5 text-sm font-semibold text-white">Edit details</button><button type="button" onClick={handleLogout} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold">Sign out</button></div></section>}
+        {activePage === "tracking" && <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><h2 className="text-base font-bold">Track a parcel</h2><p className="mt-1 text-xs text-slate-500">Search by ClearLine or incoming tracking number.</p><label className="mt-4 flex items-center gap-2 rounded-xl border border-slate-200 px-3"><Search className="h-4 w-4 text-slate-400" /><input value={trackingQuery} onChange={(event) => setTrackingQuery(event.target.value)} placeholder="Enter a tracking number" className="h-11 w-full text-sm outline-none" /></label></section>}
 
-        {/* ── Main Grid ─────────────────────────────────────────────── */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* LEFT: Air & Sea China Warehouse Addresses + Mail Feed */}
-          <div className="lg:col-span-5 space-y-6" id="address">
-            <div className="rounded-2xl bg-[#0B1320] text-white border border-slate-800 overflow-hidden shadow-sm">
-              <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between">
+        <nav aria-label="Dashboard navigation" className="hidden items-center gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-sm md:flex">
+          {[["Home", "home"], ["Packages", "packages"], ["Track", "tracking"], ["Receive", "receiving"], ["Settings", "settings"]].map(([label, page]) => <button key={page} type="button" onClick={() => { if (page === "receiving") setShowWarehouseAddress(true); setActivePage(page); window.scrollTo({ top: 0, behavior: "smooth" }); }} className={`rounded-lg px-3 py-2 text-xs font-semibold ${activePage === page ? "bg-[#FFF5D9] text-[#A05A00]" : "text-slate-600 hover:bg-slate-50"}`}>{label}</button>)}
+        </nav>
+
+        {(activePage === "receiving" || activePage === "packages" || activePage === "tracking") && <div className="grid grid-cols-1 gap-6">
+          {/* LEFT: China Warehouse Address + Mail Feed */}
+          {activePage === "receiving" && <div className="mx-auto w-full max-w-2xl space-y-6" id="address">
+            {showWarehouseAddress ? (
+            <div className="rounded-3xl bg-white text-[#0B1320] border border-slate-200 overflow-hidden shadow-sm">
+              <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <MapPin className="w-4 h-4 text-[#FFB000]" />
-                  <span className="font-mono text-xs uppercase tracking-wider font-bold text-white">
-                    China Warehouse Addresses
+                  <span className="font-mono text-xs uppercase tracking-wider font-bold text-[#0B1320]">
+                    China Warehouse Address
                   </span>
                 </div>
-                <span className="px-2 py-0.5 rounded bg-[#FFB000] text-[#0B1320] font-mono text-[10px] font-bold uppercase">
+                <span className="px-2 py-0.5 rounded bg-[#FFF5D9] text-[#825E12] font-mono text-[10px] font-bold uppercase">
                   {user.suiteId}
                 </span>
-              </div>
-
-              {/* Air / Sea Auto-Populate Buttons */}
-              <div className="p-4 bg-white/[0.03] border-b border-white/10 grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setAddressChannel("air")}
-                  className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl font-mono text-xs font-bold uppercase transition-all cursor-pointer border ${
-                    addressChannel === "air"
-                      ? "bg-[#FFB000] text-[#0B1320] border-[#FFB000]"
-                      : "bg-white/5 text-white/80 border-white/15 hover:bg-white/10"
-                  }`}
-                >
-                  <Plane className="w-4 h-4" />
-                  Air Shipping Address
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAddressChannel("sea")}
-                  className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl font-mono text-xs font-bold uppercase transition-all cursor-pointer border ${
-                    addressChannel === "sea"
-                      ? "bg-[#FFB000] text-[#0B1320] border-[#FFB000]"
-                      : "bg-white/5 text-white/80 border-white/15 hover:bg-white/10"
-                  }`}
-                >
-                  <Ship className="w-4 h-4" />
-                  Sea Shipping Address
-                </button>
               </div>
 
               {/* Standardized Address Fields (identical format for Air & Sea) */}
@@ -538,15 +495,15 @@ export default function DashboardPage() {
                   <span className="font-mono text-[11px] font-bold uppercase text-[#FFB000]">
                     {activeWarehouse.badge}
                   </span>
-                  <span className="font-mono text-[11px] text-white/60">
+                  <span className="font-mono text-[11px] text-slate-500">
                     Mark: {activeWarehouse.markingCode}
                   </span>
                 </div>
 
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <span className="font-mono text-[10px] uppercase text-white/45">
-                      Recipient · 收件人
+                    <span className="font-mono text-[10px] uppercase text-slate-500">
+                      Recipient
                     </span>
                     <button
                       type="button"
@@ -558,17 +515,17 @@ export default function DashboardPage() {
                       {copiedKey === "recipient" ? "Copied" : "Copy"}
                     </button>
                   </div>
-                  <div className="text-sm font-semibold text-white">
+                  <div className="text-sm font-semibold text-slate-900">
                     {activeWarehouse.recipientCn}{" "}
-                    <span className="text-white/55 font-normal">/ {activeWarehouse.recipientEn}</span>
+                    <span className="text-slate-500 font-normal">/ {activeWarehouse.recipientEn}</span>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3">
                   <div>
                     <div className="flex items-center justify-between mb-1">
-                      <span className="font-mono text-[10px] uppercase text-white/45">
-                        Phone · 电话
+                      <span className="font-mono text-[10px] uppercase text-slate-500">
+                        Phone
                       </span>
                       <button
                         type="button"
@@ -578,20 +535,14 @@ export default function DashboardPage() {
                         {copiedKey === "phone" ? "Copied" : "Copy"}
                       </button>
                     </div>
-                    <div className="font-mono text-xs text-white">{activeWarehouse.phone}</div>
-                  </div>
-                  <div>
-                    <div className="font-mono text-[10px] uppercase text-white/45 mb-1">
-                      Postcode · 邮编
-                    </div>
-                    <div className="font-mono text-xs text-white">{activeWarehouse.postcode}</div>
+                    <div className="font-mono text-xs text-slate-800">{activeWarehouse.phone}</div>
                   </div>
                 </div>
 
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <span className="font-mono text-[10px] uppercase text-white/45">
-                      Chinese Address · 中文地址
+                    <span className="font-mono text-[10px] uppercase text-slate-500">
+                      Warehouse address
                     </span>
                     <button
                       type="button"
@@ -601,21 +552,21 @@ export default function DashboardPage() {
                       {copiedKey === "cn" ? "Copied" : "Copy CN"}
                     </button>
                   </div>
-                  <div className="rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2.5 text-xs text-white/95 leading-relaxed">
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-3 text-sm text-slate-800 leading-relaxed">
                     {activeWarehouse.addressCn}
                   </div>
                 </div>
 
                 <div>
-                  <div className="font-mono text-[10px] uppercase text-white/45 mb-1">
+                  <div className="font-mono text-[10px] uppercase text-slate-500 mb-1">
                     English Address
                   </div>
-                  <div className="font-mono text-[11px] text-white/70 leading-relaxed">
+                  <div className="text-xs text-slate-700 leading-relaxed">
                     {activeWarehouse.addressEn}
                   </div>
                 </div>
 
-                <p className="text-[11px] text-white/55 leading-relaxed">
+                <p className="text-[11px] text-slate-500 leading-relaxed">
                   {activeWarehouse.supplierNote}
                 </p>
               </div>
@@ -623,73 +574,46 @@ export default function DashboardPage() {
               <button
                 type="button"
                 onClick={() => copyText("full", activeWarehouse.supplierCopyText)}
-                className="w-full px-5 py-3.5 border-t border-white/10 bg-white/[0.04] hover:bg-[#FFB000] text-white hover:text-[#0B1320] font-mono text-xs font-bold uppercase tracking-wider transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full px-5 py-3.5 border-t border-slate-100 bg-white hover:bg-[#FFF5D9] text-[#0B1320] font-mono text-xs font-bold uppercase tracking-wider transition-colors flex items-center justify-center gap-2 cursor-pointer"
               >
                 {copiedKey === "full" ? (
                   <>
                     <Check className="w-4 h-4" />
-                    <span>Copied {addressChannel.toUpperCase()} Address for Supplier</span>
+                    <span>Copied Warehouse Address</span>
                   </>
                 ) : (
                   <>
                     <Copy className="w-4 h-4" />
-                    <span>Copy {addressChannel.toUpperCase()} Address for Supplier</span>
+                    <span>Copy Warehouse Address</span>
                   </>
                 )}
               </button>
             </div>
-
-            {/* Consistent Mail / Dispatch Alerts Log */}
-            <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
-              <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Mail className="w-4 h-4 text-[#F45B0B]" />
-                  <span className="font-mono text-xs uppercase tracking-wider font-bold text-slate-800">
-                    Tracking &amp; Invoice Mail Alerts
-                  </span>
+            ) : (
+              <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-7">
+                <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#FFF5D9] text-[#A05A00]">
+                  <MapPin className="h-5 w-5" />
                 </div>
-                <span className="font-mono text-[11px] text-slate-500">Synced with Admin</span>
-              </div>
+                <p className="mt-5 text-xs font-bold uppercase tracking-[0.16em] text-[#F45B0B]">Package receiving</p>
+                <h2 className="mt-2 text-base font-bold text-[#0B1320]">Get your package address</h2>
+                <p className="mt-2 text-sm leading-6 text-slate-600">Your China receiving details stay tucked away until you need to share them with a sender.</p>
+                <button type="button" onClick={() => setShowWarehouseAddress(true)} className="mt-5 inline-flex items-center justify-center gap-2 rounded-xl bg-[#0B1320] px-5 py-3 text-sm font-bold text-white transition hover:bg-[#F45B0B]">
+                  <MapPin className="h-4 w-4" /> Get package
+                </button>
+              </section>
+            )}
 
-              {notifications.length === 0 ? (
-                <div className="p-5 text-xs text-slate-500">
-                  No mail alerts yet. You and Admin will receive matching emails on every parcel milestone.
-                </div>
-              ) : (
-                <ul className="divide-y divide-slate-100 max-h-80 overflow-y-auto">
-                  {notifications.map((n) => (
-                    <li key={n.id} className="px-5 py-3.5 text-xs">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono font-bold text-[#0B1320]">{n.trackingNo}</span>
-                        <span className="font-mono text-[10px] text-slate-400">
-                          {formatDate(n.createdAt)}
-                        </span>
-                      </div>
-                      <div className="font-semibold text-slate-800 mt-0.5">{n.headline}</div>
-                      <div className="text-slate-500 mt-0.5 flex items-center justify-between">
-                        <span>{n.statusLabel}</span>
-                        <span className="font-mono text-[10px] uppercase text-emerald-700">
-                          {n.provider === "resend" ? "Emailed" : "Logged"}
-                        </span>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </div>
+          </div>}
 
           {/* RIGHT: Shipments & Invoices */}
-          <div className="lg:col-span-7">
+          {(activePage === "packages" || activePage === "tracking") && <div id="packages" className="w-full">
             <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
               <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-base font-bold text-[#0B1320]">
-                    Your China → UK Packages
+                  <h2 className="text-sm font-bold text-[#0B1320]">
+                    {activePage === "tracking" ? "Matching parcels" : "Package history"}
                   </h2>
-                  <p className="font-mono text-[11px] text-slate-500 uppercase">
-                    Log incoming tracking numbers, request Ship Out, pay invoices &amp; track to doorstep
-                  </p>
+                  <p className="text-[11px] text-slate-500">All parcel status and invoice details</p>
                 </div>
                 <span className="px-2.5 py-1 rounded-md bg-slate-100 border border-slate-200 font-mono text-xs font-bold text-slate-700">
                   {packages.length} total
@@ -699,14 +623,14 @@ export default function DashboardPage() {
               {loadingData ? (
                 <div className="p-10 flex items-center justify-center gap-2 text-sm text-slate-500">
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  Loading shipments…
+                  Loading shipments...
                 </div>
-              ) : packages.length === 0 ? (
+              ) : visiblePackages.length === 0 ? (
                 <div className="p-10 text-center">
                   <Package className="w-10 h-10 text-slate-300 mx-auto mb-3" />
                   <h3 className="text-sm font-bold text-slate-800">No incoming parcels logged yet</h3>
                   <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
-                    Copy your Air or Sea China warehouse address, ship from your supplier, and add your incoming tracking order number.
+                    {activePage === "tracking" && trackingQuery ? "No parcels match that tracking number." : "Add an incoming parcel to see its progress here."}
                   </p>
                   <button
                     type="button"
@@ -719,13 +643,13 @@ export default function DashboardPage() {
                 </div>
               ) : (
                 <ul className="divide-y divide-slate-200">
-                  {packages.map((pkg) => {
+                  {visiblePackages.map((pkg) => {
                     const meta = STATUS_META[pkg.status] || {
                       label: pkg.status,
                       badge: "bg-slate-100 border-slate-300 text-slate-800",
                     };
                     const isExpanded = Boolean(expandedPkg[pkg.id]);
-                    const canRequestShipOut = ["incoming_logged", "received"].includes(pkg.status);
+                    const canSelectShipping = pkg.status === "received" && pkg.shippingRates;
                     const needsPaymentUpload =
                       pkg.status === "pending_payment" && pkg.invoice;
 
@@ -734,13 +658,11 @@ export default function DashboardPage() {
                         {/* Top row */}
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                           <div className="flex items-center gap-2.5 flex-wrap">
-                            <ChannelIcon channel={pkg.invoice?.channel || pkg.preferredChannel} />
+                            <ChannelIcon channel={pkg.invoice?.channel} />
                             <span className="font-mono font-bold text-sm text-[#0B1320]">
                               {pkg.trackingNo}
                             </span>
-                            <span className="px-2 py-0.5 rounded bg-slate-100 font-mono text-[10px] uppercase font-bold text-slate-600">
-                              {(pkg.invoice?.channel || pkg.preferredChannel || "air").toUpperCase()}
-                            </span>
+                            {pkg.invoice?.channel && <span className="px-2 py-0.5 rounded bg-slate-100 font-mono text-[10px] uppercase font-bold text-slate-600">{pkg.invoice.channel.toUpperCase()}</span>}
                             <span className="font-mono text-xs text-slate-500">
                               CN#: {pkg.domesticTracking}
                             </span>
@@ -856,7 +778,7 @@ export default function DashboardPage() {
                                   rel="noreferrer"
                                   className="font-mono text-xs font-bold text-[#F45B0B] hover:underline"
                                 >
-                                  View Receipt →
+                                  View Receipt -
                                 </a>
                               </div>
                             )}
@@ -896,16 +818,9 @@ export default function DashboardPage() {
                             )}
                           </button>
 
-                          {canRequestShipOut && (
-                            <button
-                              type="button"
-                              onClick={() => openShipOutModal(pkg)}
-                              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#FFB000] hover:bg-[#F45B0B] text-[#0B1320] hover:text-white font-mono text-xs font-bold uppercase cursor-pointer"
-                            >
-                              <Send className="w-3.5 h-3.5" />
-                              Ship Out
-                            </button>
-                          )}
+                          {canSelectShipping && !pkg.invoice && <div className="flex flex-wrap gap-2">
+                            {[["air", "Ship Out by Air", Plane], ["sea", "Ship Out by Sea", Ship]].map(([channel, label, Icon]) => <button key={channel} type="button" disabled={submittingPay} onClick={() => handleSelectShipping(pkg, channel)} className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#FFB000] hover:bg-[#F45B0B] text-[#0B1320] hover:text-white font-mono text-xs font-bold uppercase disabled:opacity-50"><Icon className="w-3.5 h-3.5" />{label}</button>)}
+                          </div>}
                         </div>
 
                         {/* Timeline Details */}
@@ -942,21 +857,51 @@ export default function DashboardPage() {
                 </ul>
               )}
             </div>
-          </div>
-        </div>
+          </div>}
+        </div>}
       </div>
 
-      {/* ── MODAL: Add Incoming Tracking Order Number ───────────────── */}
+      {/* â”€â”€ MODAL: Add Incoming Tracking Order Number â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}
+      <div className="fixed bottom-20 right-4 z-50 flex flex-col items-end gap-3">
+        {showSupport && <section className="w-[min(20rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl">
+          <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3"><div><p className="text-sm font-bold text-slate-900">ClearLine support</p><p className="text-[11px] text-slate-500">How can we help?</p></div><button type="button" aria-label="Close support" onClick={() => { setShowSupport(false); setSupportTicketOpen(false); }} className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"><X className="h-4 w-4" /></button></div>
+          {supportTicketOpen ? <form onSubmit={(event) => { event.preventDefault(); const subject = encodeURIComponent(supportSubject.trim() || "Support ticket"); const body = encodeURIComponent(`${supportMessage.trim()}\n\nAccount: ${user.email}\nSuite: ${user.suiteId}`); window.location.href = `mailto:ops@clearlineexpress.com?subject=${subject}&body=${body}`; }} className="space-y-3 p-4">
+            <button type="button" onClick={() => setSupportTicketOpen(false)} className="text-xs font-semibold text-slate-500">Back to support options</button><input required value={supportSubject} onChange={(event) => setSupportSubject(event.target.value)} placeholder="Ticket subject" maxLength={120} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" /><textarea required value={supportMessage} onChange={(event) => setSupportMessage(event.target.value)} placeholder="How can we help?" rows={4} maxLength={2000} className="w-full resize-none rounded-lg border border-slate-200 px-3 py-2 text-sm" /><button type="submit" className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#0B1320] px-3 py-2.5 text-sm font-semibold text-white"><Send className="h-4 w-4" />Email support ticket</button>
+          </form> : <div className="space-y-2 p-3"><a href="https://wa.me/447548643563" target="_blank" rel="noreferrer" className="flex items-center gap-3 rounded-xl p-3 hover:bg-slate-50"><MessageCircle className="h-4 w-4 text-emerald-600" /><span><strong className="block text-sm">Chat with support</strong><small className="text-xs text-slate-500">Open WhatsApp chat</small></span></a><a href="mailto:ops@clearlineexpress.com" className="flex items-center gap-3 rounded-xl p-3 hover:bg-slate-50"><Mail className="h-4 w-4 text-[#F45B0B]" /><span><strong className="block text-sm">Email support</strong><small className="text-xs text-slate-500">ops@clearlineexpress.com</small></span></a><button type="button" onClick={() => setSupportTicketOpen(true)} className="flex w-full items-center gap-3 rounded-xl p-3 text-left hover:bg-slate-50"><Send className="h-4 w-4 text-slate-600" /><span><strong className="block text-sm">Create a ticket</strong><small className="text-xs text-slate-500">Send details by email</small></span></button></div>}
+        </section>}
+        <button type="button" aria-label={showSupport ? "Close support" : "Open support"} onClick={() => setShowSupport((open) => !open)} className="flex h-12 w-12 items-center justify-center rounded-full bg-[#0B1320] text-white shadow-lg transition hover:bg-[#F45B0B]">{showSupport ? <X className="h-5 w-5" /> : <MessageCircle className="h-5 w-5" />}</button>
+      </div>
+
+      <nav aria-label="Dashboard navigation" className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 px-2 pt-2 pb-[env(safe-area-inset-bottom)] shadow-[0_-8px_30px_rgba(15,23,42,0.08)] backdrop-blur md:hidden">
+        <div className="mx-auto grid max-w-lg grid-cols-5">
+          <button type="button" onClick={() => { setActivePage("home"); window.scrollTo({ top: 0, behavior: "smooth" }); }} className={`flex min-h-14 flex-col items-center justify-center gap-1 ${activePage === "home" ? "text-[#F45B0B]" : "text-slate-500"}`}>
+            <Package className="h-5 w-5" /><span className="text-[10px] font-semibold">Home</span>
+          </button>
+          <button type="button" onClick={() => { setActivePage("packages"); window.scrollTo({ top: 0, behavior: "smooth" }); }} className={`flex min-h-14 flex-col items-center justify-center gap-1 ${activePage === "packages" ? "text-[#F45B0B]" : "text-slate-500"}`}>
+            <Package className="h-5 w-5" /><span className="text-[10px] font-semibold">Packages</span>
+          </button>
+          <button type="button" onClick={() => { setActivePage("tracking"); window.scrollTo({ top: 0, behavior: "smooth" }); }} className={`flex min-h-14 flex-col items-center justify-center gap-1 ${activePage === "tracking" ? "text-[#F45B0B]" : "text-slate-500"}`}>
+            <Search className="h-5 w-5" /><span className="text-[10px] font-semibold">Track</span>
+          </button>
+          <button type="button" onClick={() => { setShowWarehouseAddress(true); setActivePage("receiving"); window.scrollTo({ top: 0, behavior: "smooth" }); }} className={`flex min-h-14 flex-col items-center justify-center gap-1 ${activePage === "receiving" ? "text-[#F45B0B]" : "text-slate-500"}`}>
+            <MapPin className="h-5 w-5" /><span className="text-[10px] font-semibold">Receive</span>
+          </button>
+          <button type="button" onClick={() => { setActivePage("settings"); window.scrollTo({ top: 0, behavior: "smooth" }); }} className={`flex min-h-14 flex-col items-center justify-center gap-1 ${activePage === "settings" ? "text-[#F45B0B]" : "text-slate-500"}`}>
+            <Settings className="h-5 w-5" /><span className="text-[10px] font-semibold">Settings</span>
+          </button>
+        </div>
+      </nav>
+
       {showIncomingModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0B1320]/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto border border-slate-200 shadow-xl">
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-[#F6F8FB] px-4 py-6 sm:py-10">
+          <div className="mx-auto w-full max-w-2xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
             <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
               <span className="font-mono text-xs uppercase font-bold text-slate-800">
-                Add Incoming Tracking Order #
+                Add parcel
               </span>
               <button
                 type="button"
-                onClick={() => setShowIncomingModal(false)}
+                onClick={() => { setShowIncomingModal(false); setActivePage("home"); }}
                 className="p-1 rounded-lg hover:bg-slate-100 cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -994,24 +939,7 @@ export default function DashboardPage() {
                 />
               </label>
 
-              <div className="grid grid-cols-2 gap-3">
-                <label className="block">
-                  <span className="block text-xs font-mono uppercase font-bold text-slate-600 mb-1">
-                    Preferred Channel
-                  </span>
-                  <select
-                    value={incomingForm.preferredChannel}
-                    onChange={(e) =>
-                      setIncomingForm({ ...incomingForm, preferredChannel: e.target.value })
-                    }
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white"
-                  >
-                    <option value="air">Air Freight (8–15 days)</option>
-                    <option value="sea">Sea Freight (45–70 days)</option>
-                    <option value="land">Land Truck (30–50 days)</option>
-                  </select>
-                </label>
-
+              <div className="grid grid-cols-1 gap-3">
                 <label className="block">
                   <span className="block text-xs font-mono uppercase font-bold text-slate-600 mb-1">
                     Quantity (pcs)
@@ -1081,122 +1009,7 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {/* ── MODAL: Ship Out (Auto-populated UK Address) ─────────────── */}
-      {shipOutPkg && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0B1320]/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto border border-slate-200 shadow-xl">
-            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
-              <span className="font-mono text-xs uppercase font-bold text-slate-800">
-                Request Ship Out — {shipOutPkg.trackingNo}
-              </span>
-              <button
-                type="button"
-                onClick={() => setShipOutPkg(null)}
-                className="p-1 rounded-lg hover:bg-slate-100 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <form onSubmit={handleShipOutSubmit} className="p-6 space-y-4">
-              <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-600">
-                Your saved UK delivery details below are auto-populated. Admin will generate your freight invoice; use the Stripe test simulation to submit a demo payment for review.
-              </div>
-
-              <label className="block">
-                <span className="block text-xs font-mono uppercase font-bold text-slate-600 mb-1">
-                  Shipping Method
-                </span>
-                <select
-                  value={shipOutForm.channel}
-                  onChange={(e) => setShipOutForm({ ...shipOutForm, channel: e.target.value })}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white"
-                >
-                  <option value="air">Air Freight (£14–£18/kg · 8–15 days)</option>
-                  <option value="sea">Sea Cargo (£8/kg · 45–70 days)</option>
-                  <option value="land">Land Truck (£8/kg · 30–50 days)</option>
-                </select>
-              </label>
-
-              <div className="grid grid-cols-2 gap-3">
-                <input
-                  type="text"
-                  required
-                  value={shipOutForm.recipientName}
-                  onChange={(e) =>
-                    setShipOutForm({ ...shipOutForm, recipientName: e.target.value })
-                  }
-                  placeholder="Recipient Name *"
-                  className="px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
-                />
-                <input
-                  type="tel"
-                  required
-                  value={shipOutForm.phone}
-                  onChange={(e) => setShipOutForm({ ...shipOutForm, phone: e.target.value })}
-                  placeholder="UK Phone *"
-                  className="px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
-                />
-              </div>
-
-              <input
-                type="text"
-                required
-                value={shipOutForm.line1}
-                onChange={(e) => setShipOutForm({ ...shipOutForm, line1: e.target.value })}
-                placeholder="Street Address Line 1 *"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
-              />
-
-              <div className="grid grid-cols-2 gap-3">
-                <input
-                  type="text"
-                  required
-                  value={shipOutForm.city}
-                  onChange={(e) => setShipOutForm({ ...shipOutForm, city: e.target.value })}
-                  placeholder="City / Town *"
-                  className="px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
-                />
-                <input
-                  type="text"
-                  required
-                  value={shipOutForm.postcode}
-                  onChange={(e) => setShipOutForm({ ...shipOutForm, postcode: e.target.value })}
-                  placeholder="Postcode *"
-                  className="px-3.5 py-2.5 rounded-xl border border-slate-300 font-mono uppercase text-sm"
-                />
-              </div>
-
-              <input
-                type="text"
-                value={shipOutForm.notes}
-                onChange={(e) => setShipOutForm({ ...shipOutForm, notes: e.target.value })}
-                placeholder="Optional repackaging or delivery instructions"
-                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
-              />
-
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
-                <button
-                  type="button"
-                  onClick={() => setShipOutPkg(null)}
-                  className="px-4 py-2 rounded-lg font-mono text-xs font-bold uppercase text-slate-600 cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={submittingShipOut}
-                  className="px-5 py-2.5 rounded-lg bg-[#FFB000] hover:bg-[#F45B0B] text-[#0B1320] hover:text-white font-mono text-xs font-bold uppercase flex items-center gap-2 cursor-pointer"
-                >
-                  {submittingShipOut && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  Confirm Ship Out Request
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* ── MODAL: Stripe test payment preview ──────────────────────── */}
+      {/* â”€â”€ MODAL: Ship Out (Auto-populated UK Address) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}
       {payPkg && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0B1320]/60 backdrop-blur-xs">
           <div className="bg-white rounded-2xl max-w-md w-full border border-slate-200 shadow-xl">
@@ -1225,7 +1038,7 @@ export default function DashboardPage() {
                 </div>
               </div>
 
-              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-sm text-amber-950">Demo only: this Stripe placeholder does not open Stripe and will not charge a card. The simulated payment is sent for admin review.</div>
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-sm text-amber-950">Demo only: the Stripe placeholder does not open Stripe or charge a card. Confirming marks the parcel On the Way.</div>
 
               <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
                 <button
@@ -1253,7 +1066,7 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {/* ── MODAL: Edit Auto-Populated UK Profile Address ───────────── */}
+      {/* â”€â”€ MODAL: Edit Auto-Populated UK Profile Address â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}
       {showProfileModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0B1320]/60 backdrop-blur-xs">
           <div className="bg-white rounded-2xl max-w-md w-full border border-slate-200 shadow-xl">
@@ -1343,7 +1156,7 @@ export default function DashboardPage() {
                   disabled={savingProfile}
                   className="px-5 py-2.5 rounded-lg bg-[#0B1320] text-white font-mono text-xs font-bold uppercase cursor-pointer"
                 >
-                  {savingProfile ? "Saving…" : "Save Address"}
+                  {savingProfile ? "Saving..." : "Save Address"}
                 </button>
               </div>
             </form>

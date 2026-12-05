@@ -3,7 +3,7 @@ import { z } from "zod";
 import { ObjectId } from "mongodb";
 import { withDb } from "../lib/db.js";
 import { sanitizeText } from "../lib/security.js";
-import { getWarehouseAddresses } from "../lib/warehouses.js";
+import { getConfiguredWarehouseAddresses } from "../lib/warehouses.js";
 import { sendConsistentNotification } from "../lib/mailer.js";
 import { authenticateRequest, requireAuth, requireCompleteProfile } from "../middleware/auth.js";
 
@@ -83,6 +83,7 @@ function serializePackage(doc) {
     lastLocation: doc.lastLocation || "",
     estimatedDelivery: doc.estimatedDelivery || "",
     invoice: doc.invoice || null,
+    shippingRates: doc.shippingRates || null,
     timeline: doc.timeline || [],
     createdAt: doc.createdAt,
     updatedAt: doc.updatedAt,
@@ -182,7 +183,7 @@ packageRoutes.get("/", async (c) => {
 
     return c.json({
       packages: docs.map(serializePackage),
-      warehouses: getWarehouseAddresses(user.suiteId),
+      warehouses: await getConfiguredWarehouseAddresses(db, user.suiteId),
       notifications: emailLogs.map((log) => ({
         id: String(log._id),
         trackingNo: log.trackingNo,
@@ -222,10 +223,7 @@ packageRoutes.post("/", async (c) => {
     const data = parsed.data;
     const trackingNo = await generateTrackingNo(db);
     const now = new Date();
-    const hubLocation =
-      data.preferredChannel === "sea"
-        ? "Guangzhou Sea Cargo Hub, CN"
-        : "Shenzhen Bao'an Air Hub, CN";
+    const hubLocation = "China Warehouse";
 
     const doc = {
       trackingNo,
@@ -254,15 +252,15 @@ packageRoutes.post("/", async (c) => {
       dimensionsCm: "",
       warehouseNotes: "",
       hubLocation,
-      status: "incoming_logged",
-      lastLocation: `Pre-alert logged (${data.carrier}: ${data.domesticTracking}) — Awaiting arrival at ${hubLocation}`,
+      status: "in_review",
+      lastLocation: `Pre-alert submitted (${data.carrier}: ${data.domesticTracking}) — In review`,
       estimatedDelivery: "Calculated upon warehouse receipt & dispatch",
       invoice: null,
       timeline: [
         {
           id: crypto.randomUUID(),
-          stage: "incoming_logged",
-          title: "Incoming Tracking Order Logged",
+          stage: "in_review",
+          title: "Incoming Parcel In Review",
           location: hubLocation,
           note: `Domestic tracking ${data.domesticTracking} via ${data.carrier}`,
           timestamp: now,
@@ -282,26 +280,27 @@ packageRoutes.post("/", async (c) => {
       suiteId: user.suiteId,
       packageId: doc._id,
       trackingNo,
-      eventType: "incoming_logged",
-      subject: "Incoming Tracking Order Registered",
-      headline: "Incoming Parcel Pre-Alert Logged",
-      statusLabel: "Awaiting China Warehouse Arrival",
+      eventType: "in_review",
+      subject: "Incoming Parcel Submitted",
+      headline: "Incoming Parcel In Review",
+      statusLabel: "In Review",
       detailsRows: [
         ["Domestic Courier", doc.carrier],
         ["Incoming Tracking #", doc.domesticTracking],
         ["Contents", doc.itemDescription],
-        ["Preferred Channel", doc.preferredChannel.toUpperCase()],
+        ["Status", "In review"],
         ["Receiving Hub", hubLocation],
       ],
-      actionNote: "Our China warehouse team will inspect, weigh, and mark your parcel as Received upon arrival.",
+      actionNote: "Your parcel pre-alert is in review. It will be marked Received after warehouse check-in.",
     });
 
     return c.json({ package: serializePackage(doc) }, 201);
   });
 });
 
-// User clicks "Ship Out"
+// Retired request flow; shipping options are selected after warehouse receipt.
 packageRoutes.post("/:id/ship-out", async (c) => {
+  return c.json({ error: "Ship Out options appear after the warehouse marks your parcel Received." }, 410);
   const pkgId = c.req.param("id");
   let objectId;
   try {
@@ -422,12 +421,43 @@ packageRoutes.post("/:id/stripe-simulate", async (c) => {
     if (!pkg.invoice || pkg.status !== "pending_payment") return c.json({ error: "No unpaid invoice is available." }, 400);
     const now = new Date();
     await db.collection("packages").updateOne({ _id: objectId, status: "pending_payment" }, { $set: {
-      status: "payment_submitted", "invoice.status": "confirmation_uploaded",
+      status: "shipped_out", estimatedDelivery: pkg.invoice.channel === "air" ? "8–15 days" : "45–70 days", "invoice.status": "paid",
       "invoice.paymentProof": { simulated: true, provider: "stripe-placeholder", uploadedAt: now },
-      lastLocation: `Simulated Stripe test payment submitted for ${pkg.invoice.invoiceNo} — Pending admin approval`, updatedAt: now,
-    }, $push: { timeline: { $each: [{ id: crypto.randomUUID(), stage: "payment_submitted", title: "Simulated Stripe Payment Submitted", location: pkg.hubLocation || "China Warehouse Hub", note: "Demo payment only; no card was charged. Awaiting admin approval.", timestamp: now, updatedBy: user.name }], $position: 0 } } });
+      lastLocation: `On the way via ${String(pkg.invoice.channel).toUpperCase()}`, updatedAt: now,
+    }, $push: { timeline: { $each: [{ id: crypto.randomUUID(), stage: "shipped_out", title: "On the way", location: pkg.hubLocation || "China Warehouse Hub", note: "Payment simulation completed; no real payment was taken.", timestamp: now, updatedBy: user.name }], $position: 0 } } });
     const updated = await db.collection("packages").findOne({ _id: objectId });
     return c.json({ package: serializePackage(updated), simulated: true });
+  });
+});
+
+// User chooses a priced Air or Sea option; invoice is shown before simulated payment.
+packageRoutes.post("/:id/select-shipping", async (c) => {
+  let objectId;
+  try { objectId = new ObjectId(c.req.param("id")); } catch { return c.json({ error: "Invalid package ID." }, 400); }
+  let body;
+  try { body = await c.req.json(); } catch { return c.json({ error: "Invalid JSON payload." }, 400); }
+  const channel = body?.channel;
+  if (!["air", "sea"].includes(channel)) return c.json({ error: "Choose Air or Sea shipping." }, 400);
+  return withDb(c.env, async (db) => {
+    const user = await authenticateRequest(c, db);
+    const authErr = requireAuth(c, user); if (authErr) return authErr;
+    const profileErr = requireCompleteProfile(c, user); if (profileErr) return profileErr;
+    const pkg = await db.collection("packages").findOne({ _id: objectId, userId: String(user._id) });
+    if (!pkg) return c.json({ error: "Package not found." }, 404);
+    if (pkg.status !== "received" || pkg.invoice) return c.json({ error: "Shipping options are available after the package is received." }, 400);
+    const rate = pkg.shippingRates?.[channel];
+    if (!rate || !pkg.weightKg) return c.json({ error: "Shipping price is not available yet." }, 400);
+    const weightKg = Number(pkg.weightKg), ratePerKg = Number(rate.ratePerKg), extraFee = Number(rate.extraFee || 0);
+    const freightSubtotal = Number((weightKg * ratePerKg).toFixed(2));
+    const totalGbp = Number((freightSubtotal + extraFee).toFixed(2));
+    const now = new Date();
+    const invoiceNo = `INV-${now.getUTCFullYear()}-${1000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 9000)}`;
+    const invoice = { invoiceNo, channel, weightKg, ratePerKg, freightSubtotal, ddpFee: 0, extraFee, totalGbp, notes: sanitizeText(rate.notes || "", 400), status: "unpaid", createdAt: now, paymentProof: null };
+    const entry = { id: crypto.randomUUID(), stage: "pending_payment", title: `${channel.toUpperCase()} shipping invoice ready`, location: pkg.hubLocation || "China Warehouse", note: `Invoice ${invoiceNo}: £${totalGbp.toFixed(2)}`, timestamp: now, updatedBy: user.name };
+    const result = await db.collection("packages").updateOne({ _id: objectId, status: "received", invoice: null }, { $set: { preferredChannel: channel, invoice, status: "pending_payment", lastLocation: `${channel.toUpperCase()} invoice ready for payment`, updatedAt: now }, $push: { timeline: { $each: [entry], $position: 0 } } });
+    if (!result.modifiedCount) return c.json({ error: "Shipping options have already been selected." }, 409);
+    const updated = await db.collection("packages").findOne({ _id: objectId });
+    return c.json({ package: serializePackage(updated) });
   });
 });
 

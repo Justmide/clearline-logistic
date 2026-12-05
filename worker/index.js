@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { DbConfigError, withDb } from "./lib/db.js";
-import { getWarehouseAddresses } from "./lib/warehouses.js";
+import { getConfiguredWarehouseAddresses } from "./lib/warehouses.js";
 import { authenticateRequest, requireAuth, requireCompleteProfile } from "./middleware/auth.js";
 import authRoutes from "./routes/auth.js";
 import packageRoutes from "./routes/packages.js";
@@ -55,12 +55,12 @@ app.use("/api/*", async (c, next) => {
 // Global API error handler
 app.onError((err, c) => {
   if (err instanceof DbConfigError) {
-    return c.json({ error: err.message, code: "DB_NOT_CONFIGURED" }, 503);
+    return c.json({ error: "The service is temporarily unavailable. Please try again shortly.", code: "SERVICE_UNAVAILABLE" }, 503);
   }
   if (["MongoServerSelectionError", "MongoNetworkError", "MongoNetworkTimeoutError"].includes(err?.name)) {
     console.error("[Worker DB Unavailable]", err?.name);
     return c.json(
-      { error: "Database is unreachable. Check MongoDB network access and try again.", code: "DB_UNAVAILABLE" },
+      { error: "The service is temporarily unavailable. Please try again shortly.", code: "SERVICE_UNAVAILABLE" },
       503
     );
   }
@@ -92,7 +92,7 @@ app.get("/api/warehouses/:suiteId", async (c) => {
     if (profileErr) return profileErr;
     const suiteId = c.req.param("suiteId");
     if (user.role !== "admin" && suiteId !== user.suiteId) return c.json({ error: "Forbidden." }, 403);
-    return c.json({ warehouses: getWarehouseAddresses(user.role === "admin" ? suiteId : user.suiteId) });
+    return c.json({ warehouses: await getConfiguredWarehouseAddresses(db, user.role === "admin" ? suiteId : user.suiteId) });
   });
 });
 

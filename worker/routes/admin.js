@@ -2,7 +2,8 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { ObjectId } from "mongodb";
 import { withDb } from "../lib/db.js";
-import { sanitizeText } from "../lib/security.js";
+import { checkRateLimit, escapeHtml, sanitizeText } from "../lib/security.js";
+import { getConfiguredWarehouseAddresses } from "../lib/warehouses.js";
 import { sendConsistentNotification } from "../lib/mailer.js";
 import { authenticateRequest, requireAdmin } from "../middleware/auth.js";
 
@@ -37,6 +38,7 @@ function serializeAdminPackage(doc) {
     lastLocation: doc.lastLocation || "",
     estimatedDelivery: doc.estimatedDelivery || "",
     invoice: doc.invoice || null,
+    shippingRates: doc.shippingRates || null,
     timeline: doc.timeline || [],
     createdAt: doc.createdAt,
     updatedAt: doc.updatedAt,
@@ -48,6 +50,14 @@ const receiveSchema = z.object({
   dimensionsCm: z.string().trim().max(60).optional().default(""),
   hubLocation: z.string().trim().max(120).optional().default(""),
   warehouseNotes: z.string().trim().max(400).optional().default(""),
+});
+
+const shippingRatesSchema = z.object({
+  airRatePerKg: z.coerce.number().positive().max(5000),
+  airExtraFee: z.coerce.number().min(0).max(50000).default(0),
+  seaRatePerKg: z.coerce.number().positive().max(5000),
+  seaExtraFee: z.coerce.number().min(0).max(50000).default(0),
+  notes: z.string().trim().max(400).optional().default(""),
 });
 
 const shipOutInvoiceSchema = z.object({
@@ -77,6 +87,22 @@ const trackingUpdateSchema = z.object({
   location: z.string().trim().min(2, "Location is required").max(140),
   note: z.string().trim().max(400).optional().default(""),
   estimatedDelivery: z.string().trim().max(80).optional().default(""),
+});
+
+const warehouseSchema = z.object({
+  recipientCn: z.string().trim().min(1).max(100),
+  recipientEn: z.string().trim().min(1).max(100),
+  phone: z.string().trim().min(5).max(40),
+  addressCn: z.string().trim().min(5).max(500),
+  addressEn: z.string().trim().min(5).max(500),
+  postcode: z.string().trim().max(20).optional().default(""),
+  markingCode: z.string().trim().min(2).max(80),
+});
+
+const adminMessageSchema = z.object({
+  recipient: z.union([z.literal("all"), z.string().regex(/^[a-f\d]{24}$/i, "Select a customer from the list.")]),
+  subject: z.string().trim().min(3).max(120).transform((value) => sanitizeText(value, 120).replace(/[\r\n]+/g, " ")),
+  message: z.string().trim().min(2).max(5000),
 });
 
 const STAGE_LABELS = {
@@ -111,7 +137,9 @@ adminRoutes.get("/overview", async (c) => {
 
   const query = {};
   if (statusFilter && statusFilter !== "all") {
-    query.status = statusFilter;
+    query.status = statusFilter === "in_review"
+      ? { $in: ["in_review", "incoming_logged"] }
+      : statusFilter;
   }
   if (search) {
     const escaped = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -125,14 +153,25 @@ adminRoutes.get("/overview", async (c) => {
     ];
   }
 
-  const [packages, allForCounts, emailLogs] = await Promise.all([
+  const [packages, allForCounts, emailLogs, customerCount, completeProfileCount] = await Promise.all([
     db.collection("packages").find(query).sort({ updatedAt: -1 }).limit(150).toArray(),
     db.collection("packages").find({}, { projection: { status: 1 } }).toArray(),
     db.collection("emailLogs").find({}).sort({ createdAt: -1 }).limit(40).toArray(),
+    db.collection("users").countDocuments({ role: { $ne: "admin" } }),
+    db.collection("users").countDocuments({
+      role: { $ne: "admin" },
+      name: { $nin: ["", null] },
+      phone: { $nin: ["", null] },
+      "address.line1": { $nin: ["", null] },
+      "address.city": { $nin: ["", null] },
+      "address.postcode": { $nin: ["", null] },
+      "address.country": { $regex: /^united kingdom$/i },
+    }),
   ]);
 
   const counts = {
     total: allForCounts.length,
+    in_review: 0,
     incoming_logged: 0,
     received: 0,
     ship_out_requested: 0,
@@ -151,6 +190,7 @@ adminRoutes.get("/overview", async (c) => {
 
   return c.json({
     counts,
+    customerStats: { total: customerCount, completeProfiles: completeProfileCount },
     packages: packages.map(serializeAdminPackage),
     emailLogs: emailLogs.map((l) => ({
       id: String(l._id),
@@ -167,6 +207,103 @@ adminRoutes.get("/overview", async (c) => {
       createdAt: l.createdAt,
     })),
   });
+});
+
+adminRoutes.get("/warehouse", async (c) => {
+  const db = c.get("db");
+  const warehouses = await getConfiguredWarehouseAddresses(db, "CL-UK-0000");
+  return c.json({ warehouse: warehouses.air });
+});
+
+adminRoutes.put("/warehouse", async (c) => {
+  const db = c.get("db");
+  let rawBody;
+  try { rawBody = await c.req.json(); } catch { return c.json({ error: "Invalid JSON payload." }, 400); }
+  const parsed = warehouseSchema.safeParse(rawBody);
+  if (!parsed.success) return c.json({ error: parsed.error.issues?.[0]?.message || "Invalid warehouse details." }, 400);
+
+  const address = Object.fromEntries(Object.entries(parsed.data).map(([key, value]) => [key, sanitizeText(value, 500)]));
+  await db.collection("appSettings").updateOne(
+    { _id: "china_warehouse" },
+    { $set: { address, updatedAt: new Date() } },
+    { upsert: true }
+  );
+  return c.json({ warehouse: (await getConfiguredWarehouseAddresses(db, "CL-UK-0000")).air });
+});
+
+adminRoutes.get("/customers", async (c) => {
+  const db = c.get("db");
+  const search = sanitizeText(c.req.query("q") || "", 80);
+  const filter = { role: { $ne: "admin" }, email: { $type: "string" } };
+  if (search) {
+    const escaped = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const pattern = new RegExp(escaped, "i");
+    filter.$or = [{ name: pattern }, { email: pattern }, { suiteId: pattern }];
+  }
+  const customers = await db.collection("users")
+    .find(filter, { projection: { name: 1, email: 1, suiteId: 1 } })
+    .sort({ name: 1, email: 1 })
+    .limit(50)
+    .toArray();
+  return c.json({ customers: customers.map((user) => ({ id: String(user._id), name: user.name || "Customer", email: user.email, suiteId: user.suiteId || "" })) });
+});
+
+adminRoutes.post("/email", async (c) => {
+  const db = c.get("db");
+  const adminUser = c.get("adminUser");
+  const rateLimit = await checkRateLimit(db, `admin-email:${adminUser._id}`, 10, 60 * 60 * 1000);
+  if (!rateLimit.allowed) return c.json({ error: "Email sending limit reached. Please try again later." }, 429);
+  let rawBody;
+  try { rawBody = await c.req.json(); } catch { return c.json({ error: "Invalid JSON payload." }, 400); }
+  const parsed = adminMessageSchema.safeParse(rawBody);
+  if (!parsed.success) return c.json({ error: parsed.error.issues?.[0]?.message || "Invalid message." }, 400);
+  if (!c.env?.RESEND_API_KEY || !c.env?.EMAIL_FROM) {
+    return c.json({ error: "Email delivery is not configured." }, 503);
+  }
+
+  const { recipient, subject, message } = parsed.data;
+  const users = db.collection("users");
+  let recipients;
+  if (recipient === "all") {
+    recipients = await users.find({ role: { $ne: "admin" }, email: { $type: "string" } }, { projection: { email: 1, name: 1, suiteId: 1 } }).limit(251).toArray();
+    if (recipients.length > 250) return c.json({ error: "This broadcast exceeds the 250-recipient limit. Contact support to send a larger campaign." }, 413);
+  } else {
+    const user = await users.findOne({ _id: new ObjectId(recipient), role: { $ne: "admin" } }, { projection: { email: 1, name: 1, suiteId: 1 } });
+    if (!user) return c.json({ error: "Customer email was not found." }, 404);
+    recipients = [user];
+  }
+  if (!recipients.length) return c.json({ error: "There are no customer email addresses to send to." }, 400);
+
+  const appName = c.env.APP_NAME || "ClearLine Express";
+  const html = `<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;color:#0b1320"><h2>${escapeHtml(subject)}</h2><p>${escapeHtml(message).replace(/\r?\n/g, "<br>")}</p><p style="color:#64748b;font-size:12px">${escapeHtml(appName)}</p></div>`;
+  const results = [];
+  for (let i = 0; i < recipients.length; i += 5) {
+    const batch = recipients.slice(i, i + 5);
+    results.push(...await Promise.all(batch.map(async (user) => {
+      const to = String(user.email).trim().toLowerCase();
+      let status = "sent";
+      let error = null;
+      try {
+        const response = await fetch("https://api.resend.com/emails", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${c.env.RESEND_API_KEY}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ from: c.env.EMAIL_FROM, to: [to], subject, html, text: message }),
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data?.message || `Resend HTTP ${response.status}`);
+      } catch (err) {
+        status = "failed";
+        error = sanitizeText(err?.message || "Email delivery failed.", 300);
+      }
+      await db.collection("emailLogs").insertOne({
+        packageId: "", trackingNo: "ADMIN MESSAGE", suiteId: user.suiteId || "", eventType: "admin_message",
+        subject, headline: subject, statusLabel: "Admin message", userRecipient: to, adminRecipients: [],
+        text: message, provider: "resend", status, error, createdAt: new Date(),
+      });
+      return { status, email: to };
+    })));
+  }
+  return c.json({ sent: results.filter((result) => result.status === "sent").length, failed: results.filter((result) => result.status === "failed").length, total: results.length });
 });
 
 // Admin marks incoming package as RECEIVED at China warehouse
@@ -194,12 +331,15 @@ adminRoutes.post("/packages/:id/receive", async (c) => {
 
   const pkg = await db.collection("packages").findOne({ _id: objectId });
   if (!pkg) return c.json({ error: "Package not found." }, 404);
+  if (!["in_review", "incoming_logged"].includes(pkg.status)) {
+    return c.json({ error: "Only parcels in review can be marked Received." }, 400);
+  }
 
   const { weightKg, dimensionsCm, hubLocation, warehouseNotes } = parsed.data;
   const resolvedHub =
     sanitizeText(hubLocation, 120) ||
     pkg.hubLocation ||
-    (pkg.preferredChannel === "sea" ? "Guangzhou Sea Cargo Hub, CN" : "Shenzhen Bao'an Air Hub, CN");
+    "China Warehouse";
   const now = new Date();
 
   const timelineEntry = {
@@ -247,10 +387,31 @@ adminRoutes.post("/packages/:id/receive", async (c) => {
       ["Dimensions", dimensionsCm || "Standard carton"],
       ["Warehouse Note", warehouseNotes || "Inspected in good condition"],
     ],
-    actionNote: "You can now click 'Ship Out' from your dashboard, or wait for your consolidated freight invoice.",
+    actionNote: "Your Air and Sea shipping options will appear here once pricing is ready.",
   });
 
   return c.json({ package: serializeAdminPackage(updated) });
+});
+
+// Admin sets both delivery choices after weighing the received parcel.
+adminRoutes.post("/packages/:id/shipping-rates", async (c) => {
+  const db = c.get("db");
+  let objectId;
+  try { objectId = new ObjectId(c.req.param("id")); } catch { return c.json({ error: "Invalid package ID." }, 400); }
+  let body;
+  try { body = await c.req.json(); } catch { return c.json({ error: "Invalid JSON payload." }, 400); }
+  const parsed = shippingRatesSchema.safeParse(body);
+  if (!parsed.success) return c.json({ error: parsed.error.issues?.[0]?.message || "Enter Air and Sea prices." }, 400);
+  const pkg = await db.collection("packages").findOne({ _id: objectId });
+  if (!pkg) return c.json({ error: "Package not found." }, 404);
+  if (pkg.status !== "received" || !pkg.weightKg) return c.json({ error: "Receive and weigh the package before setting prices." }, 400);
+  const { airRatePerKg, airExtraFee, seaRatePerKg, seaExtraFee, notes } = parsed.data;
+  const shippingRates = {
+    air: { ratePerKg: airRatePerKg, extraFee: airExtraFee, notes: sanitizeText(notes, 400) },
+    sea: { ratePerKg: seaRatePerKg, extraFee: seaExtraFee, notes: sanitizeText(notes, 400) },
+  };
+  await db.collection("packages").updateOne({ _id: objectId, status: "received" }, { $set: { shippingRates, updatedAt: new Date() } });
+  return c.json({ package: serializeAdminPackage(await db.collection("packages").findOne({ _id: objectId })) });
 });
 
 // Admin clicks Ship Out -> Creates Invoice and pends ship out until user pays & uploads confirmation

@@ -20,7 +20,7 @@ const clientLinks = [
 ];
 
 // Routes where the footer is hidden entirely
-const HIDDEN_ROUTES = ["/login", "/register", "/signup", "/onboard"];
+const HIDDEN_ROUTES = ["/login", "/register", "/signup", "/onboard", "/dashboard", "/admin"];
 
 export default function Footer() {
   const location = useLocation();

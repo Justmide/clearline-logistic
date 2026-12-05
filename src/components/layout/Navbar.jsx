@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { Menu, X, Search, LogOut, Package, ArrowRight, Ship, LayoutDashboard, MapPin, ShieldCheck } from "lucide-react";
+import { Menu, X, Search, Bell, LogOut, Package, ArrowRight, Ship, LayoutDashboard, MapPin, ShieldCheck } from "lucide-react";
 import logo from "../../assets/logo.jpeg";
 import SearchModal from "../common/SearchModal";
 import { getCurrentUser, logoutUser } from "../../utils/auth";
@@ -92,6 +92,7 @@ export default function Navbar() {
   if (shouldHide) return null;
 
   const isDashboard = !!currentUser;
+  const isDashboardRoute = location.pathname === "/dashboard";
   const links = isDashboard
     ? [
         ...dashboardLinks,
@@ -164,6 +165,7 @@ export default function Navbar() {
 
             {currentUser ? (
               <div className="flex items-center gap-2 pl-2 border-l border-[#171B22]/10">
+                {isDashboardRoute && <button type="button" onClick={() => window.dispatchEvent(new CustomEvent("clearline:open-notifications"))} className="relative flex h-9 w-9 items-center justify-center rounded-lg border border-[#171B22]/15 text-[#171B22]/70 hover:border-[#FFB000] hover:text-[#F45B0B]" aria-label="Shipment notifications"><Bell className="h-4 w-4" /></button>}
                 <Link
                   to="/dashboard"
                   className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#F4F5F7] hover:bg-[#FFB000]/15 transition-colors"
@@ -212,13 +214,11 @@ export default function Navbar() {
                 <Search className="w-4 h-4 text-[#FFB000]" />
               </button>
             )}
-            <button
-              onClick={() => setIsOpen(true)}
-              className="flex items-center justify-center w-9 h-9 border border-[#171B22]/15 bg-white text-[#171B22] rounded-lg cursor-pointer"
-              aria-label="Open navigation menu"
-            >
-              <Menu className="w-5 h-5" />
-            </button>
+            {isDashboardRoute ? (
+              <button type="button" onClick={() => window.dispatchEvent(new CustomEvent("clearline:open-notifications"))} className="relative flex items-center justify-center w-9 h-9 border border-[#171B22]/15 bg-white text-[#171B22] rounded-lg cursor-pointer" aria-label="Shipment notifications"><Bell className="w-4 h-4 text-[#F45B0B]" /></button>
+            ) : (
+              <button onClick={() => setIsOpen(true)} className="flex items-center justify-center w-9 h-9 border border-[#171B22]/15 bg-white text-[#171B22] rounded-lg cursor-pointer" aria-label="Open navigation menu"><Menu className="w-5 h-5" /></button>
+            )}
           </div>
         </div>
       </div>
