@@ -96,12 +96,12 @@ const createPackageSchema = z.object({
   itemDescription: z.string().trim().min(2, "Item description is required").max(200),
   quantity: z.coerce.number().int().min(1).max(10000).optional().default(1),
   declaredValueGbp: z.coerce.number().min(0).max(500000).optional().nullable(),
-  preferredChannel: z.enum(["air", "sea", "land"]).optional().default("air"),
+  preferredChannel: z.enum(["air", "sea"]).optional().default("air"),
   notes: z.string().trim().max(400).optional().default(""),
 });
 
 const shipOutRequestSchema = z.object({
-  channel: z.enum(["air", "sea", "land"]),
+  channel: z.enum(["air", "sea"]),
   deliveryAddress: z.object({
     recipientName: z.string().trim().min(2).max(120),
     phone: z.string().trim().min(6).max(32),
@@ -186,6 +186,7 @@ packageRoutes.get("/", async (c) => {
       warehouses: await getConfiguredWarehouseAddresses(db, user.suiteId),
       notifications: emailLogs.map((log) => ({
         id: String(log._id),
+        eventType: log.eventType,
         trackingNo: log.trackingNo,
         subject: log.subject,
         headline: log.headline,

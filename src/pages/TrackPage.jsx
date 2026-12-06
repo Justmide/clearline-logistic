@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Search, Package, Plane, Ship, Truck, Clock, AlertCircle, Loader2 } from "lucide-react";
+import { Search, Package, Plane, Ship, Clock, AlertCircle, Loader2 } from "lucide-react";
 import { apiFetch } from "../utils/api";
 
 export default function TrackPage() {
@@ -74,8 +74,6 @@ export default function TrackPage() {
               <div className="flex items-center gap-2.5">
                 {result.channel === "sea" ? (
                   <Ship className="w-5 h-5 text-[#F45B0B]" />
-                ) : result.channel === "land" ? (
-                  <Truck className="w-5 h-5 text-[#F45B0B]" />
                 ) : (
                   <Plane className="w-5 h-5 text-[#F45B0B]" />
                 )}

@@ -16,6 +16,7 @@ import {
 
 export default function HeroSection() {
   const videoRef = useRef(null);
+  const [loadBackgroundVideo, setLoadBackgroundVideo] = useState(false);
   const [activeTab, setActiveTab] = useState("track");
   const [trackingCode, setTrackingCode] = useState("");
   const [trackingResult, setTrackingResult] = useState(null);
@@ -26,12 +27,33 @@ export default function HeroSection() {
   const [cargoType, setCargoType] = useState("general");
 
   useEffect(() => {
-    if (videoRef.current) {
-      videoRef.current.defaultMuted = true;
-      videoRef.current.muted = true;
-      videoRef.current.play().catch(() => {});
+    const connection = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const smallScreen = window.matchMedia("(max-width: 767px)").matches;
+    const slowConnection = connection?.saveData || ["slow-2g", "2g", "3g"].includes(connection?.effectiveType);
+    const lowMemoryDevice = navigator.deviceMemory && navigator.deviceMemory <= 4;
+
+    // Keep the multi-megabyte background video off phones, slow connections,
+    // reduced-motion setups, and lower-memory devices. The hero remains styled
+    // with its navy background and overlays while the page paints immediately.
+    if (smallScreen || slowConnection || lowMemoryDevice || reducedMotion) return undefined;
+
+    let idleId;
+    const timer = window.setTimeout(() => setLoadBackgroundVideo(true), 1800);
+    if ("requestIdleCallback" in window) {
+      idleId = window.requestIdleCallback(() => setLoadBackgroundVideo(true), { timeout: 2500 });
     }
+    return () => {
+      window.clearTimeout(timer);
+      if (idleId !== undefined && "cancelIdleCallback" in window) window.cancelIdleCallback(idleId);
+    };
   }, []);
+
+  useEffect(() => {
+    if (!loadBackgroundVideo || !videoRef.current) return;
+    videoRef.current.load();
+    videoRef.current.play().catch(() => {});
+  }, [loadBackgroundVideo]);
 
   const handleTrackSubmit = (e) => {
     if (e && e.preventDefault) e.preventDefault();
@@ -72,10 +94,6 @@ export default function HeroSection() {
       const sensitiveExtra = cargoType === "sensitive" ? 2 : 0;
       return (numWeight * (rate + sensitiveExtra)).toFixed(2);
     }
-    if (shippingMode === "land") {
-      const sensitiveExtra = cargoType === "sensitive" ? 1.5 : 0;
-      return (numWeight * (8 + sensitiveExtra)).toFixed(2);
-    }
     const sensitiveExtra = cargoType === "sensitive" ? 1 : 0;
     return (numWeight * (8 + sensitiveExtra)).toFixed(2);
   })();
@@ -86,15 +104,15 @@ export default function HeroSection() {
       <video
         ref={videoRef}
         className="absolute inset-0 w-full h-full object-cover pointer-events-none"
-        autoPlay
+        autoPlay={loadBackgroundVideo}
         loop
         muted
         defaultMuted
         playsInline
-        preload="auto"
+        preload="none"
         aria-hidden="true"
       >
-        <source src="/assets/videos/hero-cargo.mp4" type="video/mp4" />
+        {loadBackgroundVideo && <source src="/assets/videos/hero-cargo.mp4" type="video/mp4" />}
       </video>
 
       {/* ── Subtle Cinematic Overlays for Text Legibility ───── */}
@@ -132,7 +150,7 @@ export default function HeroSection() {
             </h1>
 
             <p className="mt-3 sm:mt-4 text-sm sm:text-base text-slate-200 max-w-lg mx-auto lg:mx-0 leading-relaxed font-normal">
-              Air from <strong className="text-white">£14/kg</strong> (8–15d) · Land &amp; Sea at <strong className="text-white">£8/kg</strong>. Full HMRC DDP customs settled in advance to your UK doorstep.
+              Air from <strong className="text-white">£14/kg</strong> (8–15d) · Sea from <strong className="text-white">£8/kg</strong>. Full HMRC DDP customs settled in advance to your UK doorstep.
             </p>
 
             {/* CTA Buttons */}
@@ -159,7 +177,7 @@ export default function HeroSection() {
             <div className="mt-8 grid grid-cols-2 sm:grid-cols-4 gap-2 max-w-lg mx-auto lg:mx-0 text-center lg:text-left">
               {[
                 { k: "8–15d", label: "Air Freight" },
-                { k: "£8/kg", label: "Land & Sea" },
+                { k: "£8/kg", label: "Sea Freight" },
                 { k: "100%", label: "DDP Handled" },
                 { k: "Free", label: "Consolidation" },
               ].map((m, i) => (
@@ -321,7 +339,6 @@ export default function HeroSection() {
                           className="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-white text-base sm:text-sm font-mono text-slate-900 outline-none focus:border-[#FFB000] cursor-pointer"
                         >
                           <option value="air">Air (8–15d · £14-18)</option>
-                          <option value="land">Land (30–50d · £8)</option>
                           <option value="sea">Sea (45–70d · £8)</option>
                         </select>
                       </div>
@@ -360,14 +377,10 @@ export default function HeroSection() {
                     </div>
 
                     {/* 3 mini cards */}
-                    <div className="grid grid-cols-3 gap-1.5 text-center font-mono">
+                    <div className="grid grid-cols-2 gap-1.5 text-center font-mono">
                       <div className="rounded border border-slate-200 p-1.5 bg-white">
                         <div className="text-[10px] font-bold text-slate-800">Air</div>
                         <div className="text-[9px] text-slate-500">8–15d · £14-18</div>
-                      </div>
-                      <div className="rounded border border-slate-200 p-1.5 bg-white">
-                        <div className="text-[10px] font-bold text-slate-800">Land</div>
-                        <div className="text-[9px] text-slate-500">30–50d · £8</div>
                       </div>
                       <div className="rounded border border-slate-200 p-1.5 bg-white">
                         <div className="text-[10px] font-bold text-slate-800">Sea</div>

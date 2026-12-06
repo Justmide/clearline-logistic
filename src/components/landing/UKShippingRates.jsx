@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Plane,
-  Truck,
+
   Ship,
   Clock,
   ShieldCheck,
@@ -24,7 +24,6 @@ export default function UKShippingRates() {
 
   const airRate = getAirRatePerKg(weight);
   const airTotal = weight > 0 ? (weight * airRate).toFixed(2) : "0.00";
-  const landTotal = weight > 0 ? (weight * 8).toFixed(2) : "0.00";
   const seaTotal = weight > 0 ? (weight * 8).toFixed(2) : "0.00";
 
   const tiers = [
@@ -45,15 +44,6 @@ export default function UKShippingRates() {
       rate: "£14–£18 / kg",
       tag: "Popular",
       tagColor: "bg-[#FFB000] text-[#0B1320]",
-    },
-    {
-      speed: "LAND TRANSPORTATION (TRUCK)",
-      channel: "Truck Freight",
-      general: "30–45 days",
-      sensitive: "Supported",
-      rate: "£8 / kg",
-      tag: "Overland",
-      tagColor: "bg-[#0B1320] text-white",
     },
     {
       speed: "SEA TRANSPORTATION",
@@ -126,34 +116,6 @@ export default function UKShippingRates() {
             </Link>
           </div>
 
-          {/* Land Shipping */}
-          <div className="rounded-xl bg-white border border-slate-200 p-5 shadow-xs flex flex-col justify-between">
-            <div>
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex items-center gap-2 font-bold text-base text-[#0B1320]">
-                  <Truck className="w-5 h-5 text-[#0B1320]" />
-                  Land Shipping
-                </div>
-                <span className="font-mono text-xs font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
-                  30–50 Days
-                </span>
-              </div>
-
-              <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 text-center font-mono">
-                <div className="text-xs text-slate-500">Flat Rate</div>
-                <div className="text-2xl font-bold text-slate-900 my-1">£8 / kg</div>
-                <div className="text-[11px] text-slate-500">Overland Truck Freight</div>
-              </div>
-            </div>
-
-            <Link
-              to="/signup"
-              className="mt-4 w-full py-2.5 rounded-lg bg-[#0B1320] hover:bg-slate-800 active:scale-[0.98] text-white font-mono text-xs font-bold uppercase text-center transition-all"
-            >
-              Book Land Shipping →
-            </Link>
-          </div>
-
           {/* Sea Shipping */}
           <div className="rounded-xl bg-white border border-slate-200 p-5 shadow-xs flex flex-col justify-between">
             <div>
@@ -210,10 +172,6 @@ export default function UKShippingRates() {
               <div className="bg-[#FFB000]/10 border border-[#FFB000]/30 px-3 py-1.5 rounded-md">
                 <span className="text-slate-500 text-[10px] block">Air ({airRate}£/kg)</span>
                 <span className="font-bold text-slate-900">£{airTotal}</span>
-              </div>
-              <div className="bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-md">
-                <span className="text-slate-500 text-[10px] block">Land (8£/kg)</span>
-                <span className="font-bold text-slate-900">£{landTotal}</span>
               </div>
               <div className="bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-md">
                 <span className="text-slate-500 text-[10px] block">Sea (8£/kg)</span>

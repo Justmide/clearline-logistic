@@ -55,10 +55,11 @@ app.use("/api/*", async (c, next) => {
 // Global API error handler
 app.onError((err, c) => {
   if (err instanceof DbConfigError) {
+    console.error("[Worker DB Configuration]", err.message);
     return c.json({ error: "The service is temporarily unavailable. Please try again shortly.", code: "SERVICE_UNAVAILABLE" }, 503);
   }
   if (["MongoServerSelectionError", "MongoNetworkError", "MongoNetworkTimeoutError"].includes(err?.name)) {
-    console.error("[Worker DB Unavailable]", err?.name);
+    console.error("[Worker DB Unavailable]", err?.name, err?.message || "No connection details provided.");
     return c.json(
       { error: "The service is temporarily unavailable. Please try again shortly.", code: "SERVICE_UNAVAILABLE" },
       503

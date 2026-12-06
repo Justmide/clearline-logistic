@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { LogIn, ArrowRight, ShieldCheck, AlertCircle, Loader2, Eye, EyeOff } from "lucide-react";
-import { loginUser, getCurrentUser } from "../utils/auth";
+import { loginUser, refreshSession } from "../utils/auth";
 import AuthLayout from "../components/common/AuthLayout";
 
 export default function LoginPage() {
@@ -13,10 +13,13 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    const existing = getCurrentUser();
-    if (existing) {
-      navigate(existing.role === "admin" ? "/admin" : "/dashboard", { replace: true });
-    }
+    let active = true;
+    refreshSession().then((session) => {
+      if (active && session?.user) {
+        navigate(session.user.role === "admin" ? "/admin" : "/dashboard", { replace: true });
+      }
+    });
+    return () => { active = false; };
   }, [navigate]);
 
   const handleLogin = async (e) => {

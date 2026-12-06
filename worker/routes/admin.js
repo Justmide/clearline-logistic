@@ -8,7 +8,7 @@ import { sendConsistentNotification } from "../lib/mailer.js";
 import { authenticateRequest, requireAdmin } from "../middleware/auth.js";
 
 function computeDefaultRate(channel, weightKg) {
-  if (channel === "sea" || channel === "land") return 8;
+  if (channel === "sea") return 8;
   if (weightKg <= 5) return 18;
   if (weightKg <= 15) return 16;
   return 14;
@@ -61,7 +61,7 @@ const shippingRatesSchema = z.object({
 });
 
 const shipOutInvoiceSchema = z.object({
-  channel: z.enum(["air", "sea", "land"]),
+  channel: z.enum(["air", "sea"]),
   weightKg: z.coerce.number().positive("Weight must be positive").max(50000),
   ratePerKg: z.coerce.number().positive("Rate must be positive").max(5000).optional(),
   ddpFee: z.coerce.number().min(0).max(50000).optional().default(0),
@@ -153,7 +153,7 @@ adminRoutes.get("/overview", async (c) => {
     ];
   }
 
-  const [packages, allForCounts, emailLogs, customerCount, completeProfileCount] = await Promise.all([
+  const [packages, allForCounts, emailLogs, customerCount, completeProfileCount, revenueRows] = await Promise.all([
     db.collection("packages").find(query).sort({ updatedAt: -1 }).limit(150).toArray(),
     db.collection("packages").find({}, { projection: { status: 1 } }).toArray(),
     db.collection("emailLogs").find({}).sort({ createdAt: -1 }).limit(40).toArray(),
@@ -167,6 +167,10 @@ adminRoutes.get("/overview", async (c) => {
       "address.postcode": { $nin: ["", null] },
       "address.country": { $regex: /^united kingdom$/i },
     }),
+    db.collection("packages").aggregate([
+      { $match: { "invoice.status": "approved" } },
+      { $group: { _id: null, totalGbp: { $sum: "$invoice.totalGbp" }, invoices: { $sum: 1 } } },
+    ]).toArray(),
   ]);
 
   const counts = {
@@ -191,6 +195,7 @@ adminRoutes.get("/overview", async (c) => {
   return c.json({
     counts,
     customerStats: { total: customerCount, completeProfiles: completeProfileCount },
+    revenue: { receivedGbp: Number(revenueRows[0]?.totalGbp || 0), paidInvoices: revenueRows[0]?.invoices || 0 },
     packages: packages.map(serializeAdminPackage),
     emailLogs: emailLogs.map((l) => ({
       id: String(l._id),
@@ -555,9 +560,7 @@ adminRoutes.post("/packages/:id/approve-invoice", async (c) => {
   const eta =
     channel === "air"
       ? "8–15 days"
-      : channel === "land"
-        ? "30–50 days"
-        : "45–70 days";
+      : "45–70 days";
 
   const timelineEntry = {
     id: crypto.randomUUID(),

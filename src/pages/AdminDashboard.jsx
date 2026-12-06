@@ -23,57 +23,57 @@ import { formatUkAddress, getWarehouseAddresses } from "../utils/warehouses";
 
 const FILTER_TABS = [
   { id: "all", label: "All" },
-  { id: "in_review", label: "In Review" },
+  { id: "in_review", label: "Needs review" },
   { id: "received", label: "Received" },
-  { id: "ship_out_requested", label: "Ship Out Req" },
-  { id: "pending_payment", label: "Pending Pay" },
-  { id: "payment_submitted", label: "Needs Approval" },
-  { id: "shipped_out", label: "Shipped Out" },
+  { id: "ship_out_requested", label: "Shipping requested" },
+  { id: "pending_payment", label: "Awaiting payment" },
+  { id: "payment_submitted", label: "Payment review" },
+  { id: "shipped_out", label: "Shipped" },
   { id: "delivered", label: "Delivered" },
 ];
 
 const TRACKING_PRESETS = [
   {
     stage: "shipped_out",
-    title: "Package Shipped Out",
-    location: "Shenzhen Bao'an Export Hub, CN",
-    note: "Dispatched from China warehouse on international manifest.",
+    title: "Left China warehouse",
+    location: "China warehouse",
+    note: "Your parcel is on its way to the UK.",
   },
   {
     stage: "export_customs",
-    title: "China Export Customs Cleared",
-    location: "Guangzhou / Shenzhen Customs Port, CN",
-    note: "Export declaration cleared and loaded for UK departure.",
+    title: "Cleared customs in China",
+    location: "China",
+    note: "Your parcel has cleared customs and is ready to leave China.",
   },
   {
     stage: "in_transit",
-    title: "In International Transit (China â†’ UK)",
-    location: "En Route to London Heathrow / Port of Felixstowe",
-    note: "Cargo in transit along Chinaâ€“UK corridor.",
+    title: "On the way to the UK",
+    location: "In transit",
+    note: "Your parcel is travelling to the United Kingdom.",
   },
   {
     stage: "uk_arrived",
-    title: "Arrived at UK Port / Airport",
-    location: "London Heathrow / Felixstowe Hub, UK",
-    note: "Freight arrived in United Kingdom for customs processing.",
+    title: "Arrived in the UK",
+    location: "United Kingdom",
+    note: "Your parcel has arrived in the United Kingdom.",
   },
   {
     stage: "uk_customs",
-    title: "UK HMRC Customs Cleared (DDP)",
-    location: "Heathrow Logistics Centre, London, UK",
-    note: "DDP duty & VAT cleared. Handed to UK domestic courier.",
+    title: "Cleared UK customs",
+    location: "United Kingdom",
+    note: "Your parcel has cleared customs and will continue to delivery.",
   },
   {
     stage: "out_for_delivery",
-    title: "Out for UK Doorstep Delivery",
-    location: "Local UK Delivery Depot",
-    note: "Courier en route to recipient doorstep address.",
+    title: "Out for delivery",
+    location: "Your local delivery area",
+    note: "Your parcel is on its way to your address.",
   },
   {
     stage: "delivered",
-    title: "Delivered to Doorstep",
-    location: "Recipient UK Doorstep",
-    note: "Delivered and signed at recipient address.",
+    title: "Delivered",
+    location: "Your address",
+    note: "Your parcel has been delivered.",
   },
 ];
 
@@ -102,6 +102,7 @@ export default function AdminDashboardPage() {
   const [packages, setPackages] = useState([]);
   const [emailLogs, setEmailLogs] = useState([]);
   const [customerStats, setCustomerStats] = useState({ total: 0, completeProfiles: 0 });
+  const [revenue, setRevenue] = useState({ receivedGbp: 0, paidInvoices: 0 });
   const [warehouseForm, setWarehouseForm] = useState(() => getWarehouseAddresses().air);
   const [emailRecipient, setEmailRecipient] = useState("one");
   const [customerSearch, setCustomerSearch] = useState("");
@@ -135,10 +136,9 @@ export default function AdminDashboardPage() {
   const [trackPkg, setTrackPkg] = useState(null);
   const [trackForm, setTrackForm] = useState({
     stage: "in_transit",
-    title: "In International Transit (China â†’ UK)",
-    location: "",
-    note: "",
-    estimatedDelivery: "",
+    title: "On the way to the UK",
+    location: "In transit",
+    note: "Your parcel is travelling to the United Kingdom.",
   });
 
   const loadOverview = useCallback(async () => {
@@ -163,6 +163,7 @@ export default function AdminDashboardPage() {
       setPackages(data.packages || []);
       setEmailLogs(data.emailLogs || []);
       setCustomerStats(data.customerStats || { total: 0, completeProfiles: 0 });
+      setRevenue(data.revenue || { receivedGbp: 0, paidInvoices: 0 });
       const warehouseData = await apiFetch("/api/admin/warehouse");
       setWarehouseForm(warehouseData.warehouse || getWarehouseAddresses().air);
       setErrorBanner("");
@@ -468,6 +469,7 @@ export default function AdminDashboardPage() {
             </div>
           ))}
         </div>
+        <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3"><div><p className="text-[10px] font-bold uppercase tracking-wider text-emerald-800">Revenue from approved invoices</p><p className="mt-0.5 text-xs text-emerald-700">{revenue.paidInvoices} invoice{revenue.paidInvoices === 1 ? "" : "s"} approved. This is revenue, not profit. Simulated payments do not move real money.</p></div><strong className="font-mono text-xl font-extrabold text-emerald-900">£{Number(revenue.receivedGbp).toFixed(2)}</strong></section>
 
         {/* Tabs & Search */}
         <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
@@ -512,7 +514,7 @@ export default function AdminDashboardPage() {
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search CLE#, CN#, Suite, Emailâ€¦"
+                    placeholder="Search CLE#, CN#, Suite, EmailÃ¢â‚¬Â¦"
                     className="pl-9 pr-3 py-2 rounded-xl border border-slate-300 text-sm w-full sm:w-64 outline-none focus:border-[#F45B0B]"
                   />
                 </div>
@@ -566,7 +568,7 @@ export default function AdminDashboardPage() {
               {loading ? (
                 <div className="p-10 flex items-center justify-center gap-2 text-sm text-slate-500">
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  Loading admin queueâ€¦
+                  Loading admin queueÃ¢â‚¬Â¦
                 </div>
               ) : packages.length === 0 ? (
                 <div className="p-10 text-center text-sm text-slate-500">
@@ -746,13 +748,13 @@ export default function AdminDashboardPage() {
         </div>
       </div>
 
-      {/* â”€â”€ MODAL: Mark Received â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}
+      {/* Ã¢â€â‚¬Ã¢â€â‚¬ MODAL: Mark Received Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬ */}
       {receivePkg && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0B1320]/60 backdrop-blur-xs">
           <div className="bg-white rounded-2xl max-w-md w-full border border-slate-200 shadow-xl">
             <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
               <span className="font-mono text-xs uppercase font-bold">
-                Mark Received â€” {receivePkg.trackingNo}
+                Mark Received Ã¢â‚¬â€ {receivePkg.trackingNo}
               </span>
               <button onClick={() => setReceivePkg(null)} className="p-1 cursor-pointer">
                 <X className="w-4 h-4" />
@@ -830,13 +832,13 @@ export default function AdminDashboardPage() {
         </div>
       )}
 
-      {/* â”€â”€ MODAL: Set Air and Sea Prices â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}
+      {/* Ã¢â€â‚¬Ã¢â€â‚¬ MODAL: Set Air and Sea Prices Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬ */}
       {invoicePkg && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0B1320]/60 backdrop-blur-xs">
           <div className="bg-white rounded-2xl max-w-md w-full border border-slate-200 shadow-xl">
             <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
               <span className="font-mono text-xs uppercase font-bold">
-                Set Air and Sea Prices â€” {invoicePkg.trackingNo}
+                Set Air and Sea Prices Ã¢â‚¬â€ {invoicePkg.trackingNo}
               </span>
               <button onClick={() => setInvoicePkg(null)} className="p-1 cursor-pointer">
                 <X className="w-4 h-4" />
@@ -851,20 +853,20 @@ export default function AdminDashboardPage() {
               <input type="text" value={invoiceForm.notes} onChange={(e) => setInvoiceForm({ ...invoiceForm, notes: e.target.value })} placeholder="Optional invoice notes" className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm" />
               <div className="flex justify-end gap-2 pt-2">
                 <button type="button" onClick={() => setInvoicePkg(null)} className="px-4 py-2 font-mono text-xs uppercase font-bold text-slate-600 cursor-pointer">Cancel</button>
-                <button type="submit" disabled={busyAction} className="px-5 py-2.5 rounded-lg bg-[#FFB000] hover:bg-[#F45B0B] text-[#0B1320] hover:text-white font-mono text-xs font-bold uppercase cursor-pointer">{busyAction ? "Saving…" : "Save Shipping Prices"}</button>
+                <button type="submit" disabled={busyAction} className="px-5 py-2.5 rounded-lg bg-[#FFB000] hover:bg-[#F45B0B] text-[#0B1320] hover:text-white font-mono text-xs font-bold uppercase cursor-pointer">{busyAction ? "Savingâ€¦" : "Save Shipping Prices"}</button>
               </div>
             </form>
           </div>
         </div>
       )}
 
-      {/* â”€â”€ MODAL: Review & Approve Invoice â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}
+      {/* Ã¢â€â‚¬Ã¢â€â‚¬ MODAL: Review & Approve Invoice Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬ */}
       {reviewPkg && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0B1320]/60 backdrop-blur-xs">
           <div className="bg-white rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto border border-slate-200 shadow-xl">
             <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
               <span className="font-mono text-xs uppercase font-bold">
-                Invoice Approval â€” {reviewPkg.invoice?.invoiceNo}
+                Invoice Approval Ã¢â‚¬â€ {reviewPkg.invoice?.invoiceNo}
               </span>
               <button onClick={() => setReviewPkg(null)} className="p-1 cursor-pointer">
                 <X className="w-4 h-4" />
@@ -932,7 +934,7 @@ export default function AdminDashboardPage() {
                   className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-mono text-xs font-bold uppercase cursor-pointer disabled:opacity-50"
                 >
                   <CheckCircle2 className="w-4 h-4" />
-                  Approve Invoice â†’ Package Shipped Out
+                  Approve Invoice Ã¢â€ â€™ Package Shipped Out
                 </button>
               </div>
 
@@ -966,13 +968,13 @@ export default function AdminDashboardPage() {
         </div>
       )}
 
-      {/* â”€â”€ MODAL: Update Tracking China -> Doorstep â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}
+      {/* Ã¢â€â‚¬Ã¢â€â‚¬ MODAL: Update Tracking China -> Doorstep Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬ */}
       {trackPkg && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0B1320]/60 backdrop-blur-xs">
           <div className="bg-white rounded-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto border border-slate-200 shadow-xl">
             <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
               <span className="font-mono text-xs uppercase font-bold">
-                Update China â†’ Doorstep Tracking â€” {trackPkg.trackingNo}
+                Update parcel tracking — {trackPkg.trackingNo}
               </span>
               <button onClick={() => setTrackPkg(null)} className="p-1 cursor-pointer">
                 <X className="w-4 h-4" />
@@ -1003,7 +1005,7 @@ export default function AdminDashboardPage() {
                           : "bg-slate-50 text-slate-700 border-slate-200 hover:border-slate-300"
                       }`}
                     >
-                      {p.stage.replace(/_/g, " ")}
+                      {p.title}
                     </button>
                   ))}
                 </div>
@@ -1011,7 +1013,7 @@ export default function AdminDashboardPage() {
 
               <label className="block">
                 <span className="block font-mono text-xs uppercase font-bold text-slate-600 mb-1">
-                  Checkpoint Title *
+                  Status message *
                 </span>
                 <input
                   type="text"
@@ -1024,7 +1026,7 @@ export default function AdminDashboardPage() {
 
               <label className="block">
                 <span className="block font-mono text-xs uppercase font-bold text-slate-600 mb-1">
-                  Current Location *
+                  Where is the parcel? *
                 </span>
                 <div className="relative">
                   <MapPin className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -1040,7 +1042,7 @@ export default function AdminDashboardPage() {
 
               <label className="block">
                 <span className="block font-mono text-xs uppercase font-bold text-slate-600 mb-1">
-                  Movement Details / Note
+                  Message for the customer
                 </span>
                 <input
                   type="text"
@@ -1052,7 +1054,7 @@ export default function AdminDashboardPage() {
 
               <label className="block">
                 <span className="block font-mono text-xs uppercase font-bold text-slate-600 mb-1">
-                  Updated ETA (optional)
+                  Expected delivery (optional)
                 </span>
                 <input
                   type="text"
@@ -1078,7 +1080,7 @@ export default function AdminDashboardPage() {
                   disabled={busyAction}
                   className="px-5 py-2.5 rounded-lg bg-[#0B1320] hover:bg-[#F45B0B] text-white font-mono text-xs font-bold uppercase cursor-pointer"
                 >
-                  {busyAction ? "Updatingâ€¦" : "Post Update & Email Both"}
+                  {busyAction ? "Saving..." : "Send update"}
                 </button>
               </div>
             </form>

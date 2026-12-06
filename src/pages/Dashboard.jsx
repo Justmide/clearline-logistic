@@ -9,7 +9,6 @@ import {
   Clock,
   Plane,
   Ship,
-  Truck,
   X,
   Loader2,
   FileText,
@@ -184,8 +183,19 @@ export default function DashboardPage() {
 
   useEffect(() => {
     const openNotifications = () => setShowNotifications(true);
+    const navigateDashboard = (event) => {
+      if (["home", "packages", "tracking", "receiving", "settings"].includes(event.detail)) {
+        if (event.detail === "receiving") setShowWarehouseAddress(true);
+        setActivePage(event.detail);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    };
     window.addEventListener("clearline:open-notifications", openNotifications);
-    return () => window.removeEventListener("clearline:open-notifications", openNotifications);
+    window.addEventListener("clearline:dashboard-navigate", navigateDashboard);
+    return () => {
+      window.removeEventListener("clearline:open-notifications", openNotifications);
+      window.removeEventListener("clearline:dashboard-navigate", navigateDashboard);
+    };
   }, []);
 
   const loadDashboard = useCallback(async () => {
@@ -381,7 +391,6 @@ export default function DashboardPage() {
 
   const ChannelIcon = ({ channel }) => {
     if (channel === "sea") return <Ship className="w-4 h-4 text-[#F45B0B] shrink-0" />;
-    if (channel === "land") return <Truck className="w-4 h-4 text-[#F45B0B] shrink-0" />;
     return <Plane className="w-4 h-4 text-[#F45B0B] shrink-0" />;
   };
 
@@ -465,12 +474,13 @@ export default function DashboardPage() {
         {activePage === "home" && <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {[["Get package", "Warehouse address", MapPin, () => { setShowWarehouseAddress(true); setActivePage("receiving"); }], ["Add parcel", "Register a parcel", Plus, () => { setActivePage("add"); setShowIncomingModal(true); }], ["Package history", `${packages.length} parcels`, Package, () => setActivePage("packages")], ["Track", "Find a parcel", Search, () => setActivePage("tracking")]].map(([title, detail, Icon, action]) => <button key={title} type="button" onClick={action} className="min-h-28 rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-sm hover:border-[#F45B0B]"><Icon className="h-5 w-5 text-[#F45B0B]" /><span className="mt-3 block text-sm font-bold text-[#0B1320]">{title}</span><span className="mt-1 block text-xs text-slate-500">{detail}</span></button>)}
         </section>}
-        {activePage === "settings" && <section className="mx-auto w-full max-w-2xl rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><p className="text-[11px] font-bold uppercase tracking-widest text-[#F45B0B]">Settings</p><h2 className="mt-1 text-lg font-bold">Your account</h2><dl className="mt-4 divide-y divide-slate-100 text-sm"><div className="flex justify-between gap-4 py-3"><dt className="text-slate-500">Name</dt><dd className="text-right font-medium">{user.name}</dd></div><div className="flex justify-between gap-4 py-3"><dt className="text-slate-500">Email</dt><dd className="text-right font-medium">{user.email}</dd></div><div className="flex justify-between gap-4 py-3"><dt className="text-slate-500">Phone</dt><dd className="text-right font-medium">{user.phone || "Not set"}</dd></div><div className="flex justify-between gap-4 py-3"><dt className="text-slate-500">Delivery address</dt><dd className="max-w-[65%] text-right font-medium">{user.address?.line1 ? `${user.address.line1}, ${user.address.city || ""} ${user.address.postcode || ""}` : "Not set"}</dd></div></dl><div className="mt-4 flex gap-2"><button type="button" onClick={openProfileModal} className="rounded-xl bg-[#0B1320] px-4 py-2.5 text-sm font-semibold text-white">Edit details</button><button type="button" onClick={handleLogout} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold">Sign out</button></div></section>}
+        {activePage === "home" && <section className="grid gap-4 md:grid-cols-2">
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><div className="flex items-center justify-between border-b border-slate-100 px-4 py-3"><div><h2 className="text-sm font-bold">Recent packages</h2><p className="text-[11px] text-slate-500">Your latest parcel activity</p></div><button type="button" onClick={() => setActivePage("packages")} className="text-xs font-semibold text-[#F45B0B]">View all</button></div>{packages.length === 0 ? <p className="p-4 text-xs text-slate-500">Packages and their status updates will appear here.</p> : packages.slice(0, 4).map((pkg) => <div key={pkg.id} className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-4 py-3 last:border-0"><div className="min-w-0"><p className="truncate text-xs font-bold text-slate-800">{pkg.trackingNo || pkg.domesticTracking}</p><p className="mt-0.5 truncate text-[11px] text-slate-500">{pkg.itemDescription || "Parcel"} / {formatDate(pkg.updatedAt || pkg.createdAt)}</p></div><div className="flex flex-wrap items-center gap-2"><span className="shrink-0 rounded-full bg-slate-100 px-2 py-1 text-[10px] font-semibold text-slate-600">{STATUS_META[pkg.status]?.label || pkg.status}</span>{pkg.status === "received" && pkg.shippingRates && !pkg.invoice && <>{[["air", "Ship by air"], ["sea", "Ship by sea"]].map(([channel, label]) => <button key={channel} type="button" disabled={submittingPay} onClick={() => handleSelectShipping(pkg, channel)} className="rounded-lg bg-[#0B1320] px-2.5 py-1.5 text-[10px] font-bold text-white disabled:opacity-50">{submittingPay ? "Please wait..." : label}</button>)}</>}{pkg.status === "received" && !pkg.shippingRates && <span className="text-[10px] text-slate-500">Shipping rates being prepared</span>}{pkg.status === "pending_payment" && pkg.invoice && <button type="button" onClick={() => setActivePage("packages")} className="rounded-lg bg-[#F45B0B] px-2.5 py-1.5 text-[10px] font-bold text-white">View invoice</button>}</div></div>)}</div>
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><div className="border-b border-slate-100 px-4 py-3"><h2 className="text-sm font-bold">Updates</h2><p className="text-[11px] text-slate-500">Recent messages and parcel changes</p></div>{notifications.length === 0 ? <p className="p-4 text-xs text-slate-500">New parcel updates will appear here.</p> : notifications.slice(0, 4).map((notice) => <div key={notice.id} className="border-b border-slate-100 px-4 py-3 last:border-0"><div className="flex items-center justify-between gap-3"><p className="truncate text-xs font-semibold text-slate-800">{notice.eventType === "admin_message" ? "Message from ClearLine" : notice.headline || "Parcel update"}</p><time className="shrink-0 text-[10px] text-slate-400">{formatDate(notice.createdAt)}</time></div><p className="mt-1 text-[11px] text-slate-500">{notice.eventType === "admin_message" ? notice.subject : `${notice.trackingNo} / ${notice.statusLabel}`}</p></div>)}</div>
+        </section>}        {activePage === "settings" && <section className="mx-auto w-full max-w-2xl rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><p className="text-[11px] font-bold uppercase tracking-widest text-[#F45B0B]">Settings</p><h2 className="mt-1 text-lg font-bold">Your account</h2><dl className="mt-4 divide-y divide-slate-100 text-sm"><div className="flex justify-between gap-4 py-3"><dt className="text-slate-500">Name</dt><dd className="text-right font-medium">{user.name}</dd></div><div className="flex justify-between gap-4 py-3"><dt className="text-slate-500">Email</dt><dd className="text-right font-medium">{user.email}</dd></div><div className="flex justify-between gap-4 py-3"><dt className="text-slate-500">Phone</dt><dd className="text-right font-medium">{user.phone || "Not set"}</dd></div><div className="flex justify-between gap-4 py-3"><dt className="text-slate-500">Delivery address</dt><dd className="max-w-[65%] text-right font-medium">{user.address?.line1 ? `${user.address.line1}, ${user.address.city || ""} ${user.address.postcode || ""}` : "Not set"}</dd></div></dl><div className="mt-4 flex gap-2"><button type="button" onClick={openProfileModal} className="rounded-xl bg-[#0B1320] px-4 py-2.5 text-sm font-semibold text-white">Edit details</button><button type="button" onClick={handleLogout} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold">Sign out</button></div></section>}
         {activePage === "tracking" && <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"><h2 className="text-base font-bold">Track a parcel</h2><p className="mt-1 text-xs text-slate-500">Search by ClearLine or incoming tracking number.</p><label className="mt-4 flex items-center gap-2 rounded-xl border border-slate-200 px-3"><Search className="h-4 w-4 text-slate-400" /><input value={trackingQuery} onChange={(event) => setTrackingQuery(event.target.value)} placeholder="Enter a tracking number" className="h-11 w-full text-sm outline-none" /></label></section>}
 
-        <nav aria-label="Dashboard navigation" className="hidden items-center gap-1 rounded-xl border border-slate-200 bg-white p-1 shadow-sm md:flex">
-          {[["Home", "home"], ["Packages", "packages"], ["Track", "tracking"], ["Receive", "receiving"], ["Settings", "settings"]].map(([label, page]) => <button key={page} type="button" onClick={() => { if (page === "receiving") setShowWarehouseAddress(true); setActivePage(page); window.scrollTo({ top: 0, behavior: "smooth" }); }} className={`rounded-lg px-3 py-2 text-xs font-semibold ${activePage === page ? "bg-[#FFF5D9] text-[#A05A00]" : "text-slate-600 hover:bg-slate-50"}`}>{label}</button>)}
-        </nav>
+
 
         {(activePage === "receiving" || activePage === "packages" || activePage === "tracking") && <div className="grid grid-cols-1 gap-6">
           {/* LEFT: China Warehouse Address + Mail Feed */}
@@ -703,11 +713,11 @@ export default function DashboardPage() {
                                 : "UK Address"}
                             </div>
                           </div>
-                          <div>
+                          <div className="col-span-2 sm:col-span-1">
                             <div className="font-mono text-[10px] uppercase text-slate-400">
                               ETA
                             </div>
-                            <div className="font-mono font-bold text-[#825E12] truncate">
+                            <div className="font-mono text-[11px] leading-snug font-bold text-[#825E12] whitespace-normal break-words">
                               {pkg.estimatedDelivery}
                             </div>
                           </div>
@@ -735,31 +745,20 @@ export default function DashboardPage() {
                                   : "bg-emerald-50/60 border-emerald-200"
                             }`}
                           >
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div className="flex items-center gap-2">
-                                <FileText className="w-4 h-4 text-[#F45B0B]" />
-                                <span className="font-mono text-xs font-bold uppercase text-[#0B1320]">
-                                  Invoice {pkg.invoice.invoiceNo}
-                                </span>
-                              </div>
-                              <div className="font-mono text-base font-extrabold text-[#0B1320]">
-                                £{Number(pkg.invoice.totalGbp).toFixed(2)}
-                              </div>
+                            <div className="flex flex-col gap-4 border-b border-slate-200 pb-4 sm:flex-row sm:items-start sm:justify-between">
+                              <div><div className="flex items-center gap-2"><FileText className="h-5 w-5 text-[#F45B0B]" /><span className="text-sm font-extrabold tracking-wide text-[#0B1320]">ClearLine Express</span></div><p className="mt-3 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">Shipping invoice</p><p className="mt-1 font-mono text-sm font-bold text-slate-900">{pkg.invoice.invoiceNo}</p><p className="mt-1 text-[11px] text-slate-500">Issued {formatDate(pkg.invoice.createdAt)} · Parcel {pkg.trackingNo}</p></div>
+                              <div className="sm:text-right"><span className="inline-flex rounded-full bg-white px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-600">{pkg.invoice.status === "confirmation_uploaded" ? "Payment review" : pkg.invoice.status === "paid" ? "Paid" : "Awaiting payment"}</span><p className="mt-3 text-[10px] font-bold uppercase tracking-wider text-slate-500">Amount due</p><p className="mt-0.5 font-mono text-2xl font-extrabold text-[#0B1320]">£{Number(pkg.invoice.totalGbp).toFixed(2)}</p></div>
                             </div>
 
-                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs font-mono text-slate-700">
-                              <div>
-                                Weight: <strong>{pkg.invoice.weightKg} kg</strong>
-                              </div>
-                              <div>
-                                Rate: <strong>£{pkg.invoice.ratePerKg}/kg</strong>
-                              </div>
-                              <div>
-                                DDP / Extra:{" "}
-                                <strong>
-                                  £{Number((pkg.invoice.ddpFee || 0) + (pkg.invoice.extraFee || 0)).toFixed(2)}
-                                </strong>
-                              </div>
+                            <div className="grid gap-3 sm:grid-cols-2">
+                              <div className="rounded-lg border border-slate-200 bg-white/80 p-3"><p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">From · China warehouse</p><p className="mt-1 text-xs font-semibold text-slate-800">{activeWarehouse.recipientEn} / {activeWarehouse.phone}</p><p className="mt-1 text-[11px] leading-4 text-slate-600">{activeWarehouse.addressEn}</p></div>
+                              <div className="rounded-lg border border-slate-200 bg-white/80 p-3"><p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">To · Your UK address</p><p className="mt-1 text-xs font-semibold text-slate-800">{pkg.deliveryAddress?.recipientName || user.name}</p><p className="mt-1 text-[11px] leading-4 text-slate-600">{[pkg.deliveryAddress?.line1, pkg.deliveryAddress?.line2, pkg.deliveryAddress?.city, pkg.deliveryAddress?.county, pkg.deliveryAddress?.postcode, pkg.deliveryAddress?.country].filter(Boolean).join(", ") || "Update your delivery address in Settings."}</p></div>
+                            </div>
+                            <div className="overflow-hidden rounded-lg border border-slate-200 bg-white/80">
+                              <div className="grid grid-cols-[1fr_auto] gap-3 border-b border-slate-100 bg-slate-50 px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-500"><span>Description</span><span>Amount</span></div>
+                              <div className="flex justify-between gap-3 px-3 py-2.5 text-xs"><span className="text-slate-700">{pkg.invoice.channel?.toUpperCase()} delivery · {pkg.invoice.weightKg} kg × £{pkg.invoice.ratePerKg}/kg</span><strong>£{Number(pkg.invoice.freightSubtotal ?? pkg.invoice.weightKg * pkg.invoice.ratePerKg).toFixed(2)}</strong></div>
+                              {(pkg.invoice.ddpFee || 0) > 0 && <div className="flex justify-between py-2 text-xs"><span className="text-slate-600">Customs and delivery</span><strong>£{Number(pkg.invoice.ddpFee).toFixed(2)}</strong></div>}
+                              {(pkg.invoice.extraFee || 0) > 0 && <div className="flex justify-between py-2 text-xs"><span className="text-slate-600">Additional charges</span><strong>£{Number(pkg.invoice.extraFee).toFixed(2)}</strong></div>}
                             </div>
 
                             {pkg.invoice.rejectionReason && (
@@ -872,23 +871,11 @@ export default function DashboardPage() {
         <button type="button" aria-label={showSupport ? "Close support" : "Open support"} onClick={() => setShowSupport((open) => !open)} className="flex h-12 w-12 items-center justify-center rounded-full bg-[#0B1320] text-white shadow-lg transition hover:bg-[#F45B0B]">{showSupport ? <X className="h-5 w-5" /> : <MessageCircle className="h-5 w-5" />}</button>
       </div>
 
+
+
       <nav aria-label="Dashboard navigation" className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 px-2 pt-2 pb-[env(safe-area-inset-bottom)] shadow-[0_-8px_30px_rgba(15,23,42,0.08)] backdrop-blur md:hidden">
         <div className="mx-auto grid max-w-lg grid-cols-5">
-          <button type="button" onClick={() => { setActivePage("home"); window.scrollTo({ top: 0, behavior: "smooth" }); }} className={`flex min-h-14 flex-col items-center justify-center gap-1 ${activePage === "home" ? "text-[#F45B0B]" : "text-slate-500"}`}>
-            <Package className="h-5 w-5" /><span className="text-[10px] font-semibold">Home</span>
-          </button>
-          <button type="button" onClick={() => { setActivePage("packages"); window.scrollTo({ top: 0, behavior: "smooth" }); }} className={`flex min-h-14 flex-col items-center justify-center gap-1 ${activePage === "packages" ? "text-[#F45B0B]" : "text-slate-500"}`}>
-            <Package className="h-5 w-5" /><span className="text-[10px] font-semibold">Packages</span>
-          </button>
-          <button type="button" onClick={() => { setActivePage("tracking"); window.scrollTo({ top: 0, behavior: "smooth" }); }} className={`flex min-h-14 flex-col items-center justify-center gap-1 ${activePage === "tracking" ? "text-[#F45B0B]" : "text-slate-500"}`}>
-            <Search className="h-5 w-5" /><span className="text-[10px] font-semibold">Track</span>
-          </button>
-          <button type="button" onClick={() => { setShowWarehouseAddress(true); setActivePage("receiving"); window.scrollTo({ top: 0, behavior: "smooth" }); }} className={`flex min-h-14 flex-col items-center justify-center gap-1 ${activePage === "receiving" ? "text-[#F45B0B]" : "text-slate-500"}`}>
-            <MapPin className="h-5 w-5" /><span className="text-[10px] font-semibold">Receive</span>
-          </button>
-          <button type="button" onClick={() => { setActivePage("settings"); window.scrollTo({ top: 0, behavior: "smooth" }); }} className={`flex min-h-14 flex-col items-center justify-center gap-1 ${activePage === "settings" ? "text-[#F45B0B]" : "text-slate-500"}`}>
-            <Settings className="h-5 w-5" /><span className="text-[10px] font-semibold">Settings</span>
-          </button>
+          {[ ["Home", "home", Package], ["Packages", "packages", Package], ["Track", "tracking", Search], ["Receive", "receiving", MapPin], ["Settings", "settings", Settings] ].map(([label, page, Icon]) => <button key={page} type="button" onClick={() => { if (page === "receiving") setShowWarehouseAddress(true); setActivePage(page); window.scrollTo({ top: 0, behavior: "smooth" }); }} className={`flex min-h-14 flex-col items-center justify-center gap-1 ${activePage === page ? "text-[#F45B0B]" : "text-slate-500"}`}><Icon className="h-5 w-5" /><span className="text-[10px] font-semibold">{label}</span></button>)}
         </div>
       </nav>
 
@@ -1012,10 +999,10 @@ export default function DashboardPage() {
       {/* â”€â”€ MODAL: Ship Out (Auto-populated UK Address) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */}
       {payPkg && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#0B1320]/60 backdrop-blur-xs">
-          <div className="bg-white rounded-2xl max-w-md w-full border border-slate-200 shadow-xl">
+          <div className="bg-white rounded-2xl max-w-2xl w-full border border-slate-200 shadow-xl">
             <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
               <span className="font-mono text-xs uppercase font-bold text-slate-800">
-                Stripe test payment preview
+                Review your shipping invoice
               </span>
               <button
                 type="button"
@@ -1025,20 +1012,12 @@ export default function DashboardPage() {
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <form onSubmit={handlePaymentUpload} className="p-6 space-y-4">
-              <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-xs space-y-1">
-                <div>
-                  Invoice: <strong className="font-mono">{payPkg.invoice?.invoiceNo}</strong>
-                </div>
-                <div>
-                  Amount Due:{" "}
-                  <strong className="font-mono text-sm">
-                    £{Number(payPkg.invoice?.totalGbp || 0).toFixed(2)}
-                  </strong>
-                </div>
-              </div>
+            <form onSubmit={handlePaymentUpload} className="space-y-5 p-5 sm:p-6">
+              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-4"><div><p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-500">ClearLine Express · Shipping invoice</p><h2 className="mt-1 font-mono text-base font-bold text-slate-900">{payPkg.invoice?.invoiceNo}</h2><p className="mt-1 text-xs text-slate-500">Parcel {payPkg.trackingNo} / {payPkg.invoice?.channel?.toUpperCase()} shipping</p></div><div className="text-right"><p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Total due</p><p className="font-mono text-2xl font-extrabold text-[#0B1320]">£{Number(payPkg.invoice?.totalGbp || 0).toFixed(2)}</p></div></div>
+              <div className="grid gap-3 sm:grid-cols-2"><div className="rounded-xl border border-slate-200 p-3.5"><p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">From · China warehouse</p><p className="mt-1 text-xs font-semibold text-slate-800">{activeWarehouse.recipientEn} / {activeWarehouse.phone}</p><p className="mt-1 text-[11px] leading-4 text-slate-600">{activeWarehouse.addressEn}</p></div><div className="rounded-xl border border-slate-200 p-3.5"><p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">To · UK delivery address</p><p className="mt-1 text-xs font-semibold text-slate-800">{payPkg.deliveryAddress?.recipientName || user.name}</p><p className="mt-1 text-[11px] leading-4 text-slate-600">{[payPkg.deliveryAddress?.line1, payPkg.deliveryAddress?.line2, payPkg.deliveryAddress?.city, payPkg.deliveryAddress?.county, payPkg.deliveryAddress?.postcode, payPkg.deliveryAddress?.country].filter(Boolean).join(", ")}</p></div></div>
+              <div className="overflow-hidden rounded-xl border border-slate-200"><div className="grid grid-cols-[1fr_auto] gap-3 bg-slate-50 px-4 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-500"><span>Charge</span><span>Amount</span></div><div className="flex justify-between gap-3 px-4 py-3 text-xs"><span>{payPkg.invoice?.channel?.toUpperCase()} freight · {payPkg.invoice?.weightKg} kg × £{payPkg.invoice?.ratePerKg}/kg</span><strong>£{Number(payPkg.invoice?.freightSubtotal ?? (payPkg.invoice?.weightKg || 0) * (payPkg.invoice?.ratePerKg || 0)).toFixed(2)}</strong></div>{(payPkg.invoice?.ddpFee || 0) > 0 && <div className="flex justify-between border-t border-slate-100 px-4 py-3 text-xs"><span>Customs and delivery</span><strong>£{Number(payPkg.invoice.ddpFee).toFixed(2)}</strong></div>}{(payPkg.invoice?.extraFee || 0) > 0 && <div className="flex justify-between border-t border-slate-100 px-4 py-3 text-xs"><span>Additional charges</span><strong>£{Number(payPkg.invoice.extraFee).toFixed(2)}</strong></div>}</div>
 
-              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-sm text-amber-950">Demo only: the Stripe placeholder does not open Stripe or charge a card. Confirming marks the parcel On the Way.</div>
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-sm text-amber-950">Demo payment only. No card is charged. Confirming this invoice marks the parcel On the Way.</div>
 
               <div className="flex justify-end gap-2 pt-3 border-t border-slate-200">
                 <button
@@ -1058,7 +1037,7 @@ export default function DashboardPage() {
                   ) : (
                     <CheckCircle2 className="w-3.5 h-3.5" />
                   )}
-                  Simulate test payment
+                  Confirm simulated payment
                 </button>
               </div>
             </form>

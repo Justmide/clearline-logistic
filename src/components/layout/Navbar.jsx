@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { Menu, X, Search, Bell, LogOut, Package, ArrowRight, Ship, LayoutDashboard, MapPin, ShieldCheck } from "lucide-react";
+import { Menu, X, Search, Bell, LogOut, Package, ArrowRight, Ship, LayoutDashboard, PackageCheck, MapPin, Settings, ShieldCheck } from "lucide-react";
 import logo from "../../assets/logo.jpeg";
 import SearchModal from "../common/SearchModal";
 import { getCurrentUser, logoutUser } from "../../utils/auth";
@@ -14,9 +14,11 @@ const marketingLinks = [
 ];
 
 const dashboardLinks = [
-  { name: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
-  { name: "China Addresses", href: "/dashboard#address", icon: MapPin },
-  { name: "Track", href: "/track", icon: Search },
+  { name: "Home", href: "/dashboard", page: "home", icon: LayoutDashboard },
+  { name: "Packages", href: "/dashboard", page: "packages", icon: Package },
+  { name: "Track", href: "/dashboard", page: "tracking", icon: Search },
+  { name: "Receive", href: "/dashboard", page: "receiving", icon: MapPin },
+  { name: "Settings", href: "/dashboard", page: "settings", icon: Settings },
 ];
 
 // Routes where the navbar is hidden entirely
@@ -60,8 +62,14 @@ export default function Navbar() {
     };
   }, [isOpen]);
 
-  const handleNavClick = (e, href) => {
+  const handleNavClick = (e, href, page) => {
     setIsOpen(false);
+
+    if (page && location.pathname === "/dashboard") {
+      e.preventDefault();
+      window.dispatchEvent(new CustomEvent("clearline:dashboard-navigate", { detail: page }));
+      return;
+    }
 
     if (href && href.includes("#")) {
       const [targetPath, targetHash] = href.split("#");
@@ -136,7 +144,7 @@ export default function Navbar() {
                 <Link
                   key={link.name}
                   to={link.href}
-                  onClick={(e) => handleNavClick(e, link.href)}
+                  onClick={(e) => handleNavClick(e, link.href, link.page)}
                   className={`inline-flex items-center gap-1.5 font-mono text-[11px] uppercase font-semibold tracking-wider transition-colors whitespace-nowrap ${
                     active
                       ? "text-[#F45B0B]"
@@ -277,7 +285,7 @@ export default function Navbar() {
               <Link
                 key={link.name}
                 to={link.href}
-                onClick={(e) => handleNavClick(e, link.href)}
+                onClick={(e) => handleNavClick(e, link.href, link.page)}
                 className="flex items-center gap-2.5 px-3 py-3 rounded-lg text-xs font-mono uppercase font-semibold text-[#171B22]/85 hover:bg-[#FFB000]/10 hover:text-[#F45B0B] transition-colors"
               >
                 {link.icon && <link.icon className="w-4 h-4 text-[#F45B0B]" />}
